@@ -150,9 +150,28 @@
       session = stored?.[STORAGE_KEY] || null;
       loaded = true;
       if (session && session.expires_at - Date.now() < REFRESH_SKEW_MS) {
-        try { await refresh(); } catch (e) { session = null; }
+        // Only a backend rejection of the grant (400/401) discards the
+        // session — refresh() clears and persists that itself. Anything
+        // else (offline, 500, …) keeps the stored session so one hiccup
+        // at startup can't sign the user out; the next access retries.
+        try { await refresh(); } catch (e) { /* transient: keep session */ }
       }
       return api.getSession();
+    },
+
+    // Forced refresh for callers holding a token the backend just
+    // rejected (e.g. a quota 401 on a stale access token): tries the
+    // grant regardless of the skew window. Resolves to the new session,
+    // or null when the refresh produced none — the caller tells a
+    // rejected grant (getSession() now null) from a transient failure
+    // (session kept) via getSession().
+    async refreshSession() {
+      if (!session?.refresh_token) return null;
+      try {
+        return await refresh();
+      } catch (e) {
+        return null; // transient: session kept, caller decides
+      }
     },
 
     async getAccessToken() {

@@ -15,10 +15,13 @@
 
 import { RTC_CONFIG } from "./rtc-config.js";
 import {
+  DEFAULT_CONFIG,
   loadRemoteConfig,
   resolveDataChannelLabel,
   resolveIceServers,
   resolveSignalUrl,
+  resolveSupabaseAnonKey,
+  resolveSupabaseUrl,
 } from "./remote-config.mjs";
 import {
   CHANNEL_OPEN_TIMEOUT_MS,
@@ -114,6 +117,16 @@ function createSession(tabId) {
     // Supabase access token for the signaling POST (verified backend-side;
     // the session is billed to this user). Never logged.
     authToken: null,
+    // Refresh token for the signaling-401 retry below: recordings outlive
+    // one access token, so a rejected token refreshes silently once before
+    // the session is treated as expired. Updated on every rotation.
+    refreshToken: null,
+    // One refresh + retry per expiry episode: set once a refresh
+    // conclusively answers (new token or dead grant), cleared on the next
+    // successful signal so a much-later expiry can refresh again.
+    // Transient refresh failures leave it unset so the next connection
+    // attempt retries the refresh instead of giving up.
+    authRefreshAttempted: false,
     // Idempotency key for the logical subtitle session: minted per toolbar
     // start, reused across reconnects/retries so the backend bills it once.
     clientSessionId: null,
@@ -389,6 +402,69 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   })();
   return false;
 });
+
+// One shared Supabase session backs every tab's recording, so concurrent
+// signaling 401s collapse onto a single refresh instead of racing token
+// rotation against each other.
+let inflightSessionRefresh = null;
+
+// Silent refresh for the offscreen document. Resolves to the new token set
+// { access_token, refresh_token, expires_in }, or null when the backend
+// rejected the grant (400/401 — the caller treats the session as expired).
+// Throws on transient failures (offline, 5xx), which must NOT sign the
+// user out: the caller surfaces a normal connection error instead.
+async function refreshSessionToken(session) {
+  if (!inflightSessionRefresh) {
+    inflightSessionRefresh = doRefreshSession(session).finally(() => {
+      inflightSessionRefresh = null;
+    });
+  }
+  return inflightSessionRefresh;
+}
+
+async function doRefreshSession(session) {
+  const remote = await getRemoteConfig();
+  const base = String(
+    resolveSupabaseUrl(remote, DEFAULT_CONFIG.supabase_url) || "",
+  ).replace(/\/$/, "");
+  const anonKey = resolveSupabaseAnonKey(
+    remote,
+    DEFAULT_CONFIG.supabase_anon_key,
+  );
+  const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { apikey: anonKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: session.refreshToken }),
+  });
+  if (res.status === 400 || res.status === 401) return null;
+  if (!res.ok) throw new Error(`Session refresh failed (${res.status})`);
+  const data = await res.json();
+  if (!data?.access_token) throw new Error("Session refresh failed (bad_response)");
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token || session.refreshToken,
+    expires_in: Number(data.expires_in || 3600),
+  };
+}
+
+// Publish a rotated session back to storage so later starts and overlay
+// restores use the newest grant instead of racing the old refresh token.
+async function persistRefreshedSession(fresh) {
+  try {
+    const stored = await chrome.storage.local.get("sonarisSupabaseSession");
+    const prev = stored?.sonarisSupabaseSession || {};
+    await chrome.storage.local.set({
+      sonarisSupabaseSession: {
+        ...prev,
+        access_token: fresh.access_token,
+        refresh_token: fresh.refresh_token || prev.refresh_token || null,
+        expires_at: Date.now() + Number(fresh.expires_in || 3600) * 1000,
+      },
+    });
+  } catch (e) {
+    // Storage unavailable — the in-memory session still carries on.
+  }
+}
 
 // The backend rejected this tab's token as expired/invalid. The worker
 // clears the client token, stops every capture, and tells each overlay to
@@ -696,6 +772,10 @@ async function startRecording(tabId, streamId, opts = {}) {
   // Fresh toolbar start: new identity for billing; a reconnecting session
   // object keeps the id it was created with.
   session.authToken = opts.authToken || session.authToken || null;
+  // New logical session, new signaling budget: a much-later expiry may
+  // refresh again, and the worker's (possibly just-rotated) grant applies.
+  session.refreshToken = opts.refreshToken || session.refreshToken || null;
+  session.authRefreshAttempted = false;
   session.clientSessionId =
     opts.clientSessionId || session.clientSessionId || `tab-${tabId}-${Date.now()}`;
   session.authTerminal = null;
@@ -978,25 +1058,50 @@ function waitForIceGatheringComplete(pc) {
 async function exchangeOffer(localDescription, session) {
   const signalUrl = session?.signalUrl || RTC_CONFIG.SIGNAL_URL;
   console.log("Sending offer to signaling server:", signalUrl);
-  const headers = { "Content-Type": "application/json" };
-  // The user's own access token; verified backend-side (service_role key
-  // never enters the extension).
-  if (session?.authToken) {
-    headers["Authorization"] = `Bearer ${session.authToken}`;
-  }
   // A hung backend must fail this attempt fast (into the retry loop), not
   // hang one attempt forever while the overlay spins.
-  const res = await fetch(signalUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      sdp: localDescription.sdp,
-      type: localDescription.type,
-      client_session_id: session?.clientSessionId || undefined,
-      model_tier: normalizeModelTier(session?.modelTier) || "base",
-    }),
-    signal: AbortSignal.timeout(SIGNAL_TIMEOUT_MS),
+  const payload = JSON.stringify({
+    sdp: localDescription.sdp,
+    type: localDescription.type,
+    client_session_id: session?.clientSessionId || undefined,
+    model_tier: normalizeModelTier(session?.modelTier) || "base",
   });
+  const signalOnce = (token) => {
+    const headers = { "Content-Type": "application/json" };
+    // The user's own access token; verified backend-side (service_role key
+    // never enters the extension).
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    return fetch(signalUrl, {
+      method: "POST",
+      headers,
+      body: payload,
+      signal: AbortSignal.timeout(SIGNAL_TIMEOUT_MS),
+    });
+  };
+  let res = await signalOnce(session?.authToken);
+  if (res.status === 401 && session && !session.authRefreshAttempted && session.refreshToken) {
+    // The token captured at session start may have expired since (long
+    // recordings, reconnects after idle): one silent refresh + retry
+    // before treating the session as dead.
+    let fresh = null;
+    try {
+      fresh = await refreshSessionToken(session);
+    } catch (e) {
+      // Transient (offline, 5xx): the grant may still be valid — surface
+      // a normal connection error (the overlay keeps its Retry button)
+      // instead of wiping the session via session-expired.
+      throw new Error(`Signaling failed: ${res.status} ${res.statusText}`);
+    }
+    session.authRefreshAttempted = true;
+    if (fresh) {
+      session.authToken = fresh.access_token;
+      session.refreshToken = fresh.refresh_token;
+      await persistRefreshedSession(fresh);
+      res = await signalOnce(session.authToken);
+    }
+  }
   if (!res.ok) {
     let code = null;
     let quota = null;
@@ -1024,6 +1129,8 @@ async function exchangeOffer(localDescription, session) {
     }
     throw new Error(`Signaling failed: ${res.status} ${res.statusText}`);
   }
+  // Signaling landed: the next expiry episode gets its own refresh budget.
+  if (session) session.authRefreshAttempted = false;
   const answer = await res.json();
   console.log("Received answer from signaling server.");
   // Opening quota state rides the answer so the menu is live immediately.

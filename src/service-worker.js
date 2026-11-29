@@ -3,6 +3,8 @@ import {
   loadRemoteConfig,
   resolveOverlayApiPrefix,
   resolveSiteUrl,
+  resolveSupabaseAnonKey,
+  resolveSupabaseUrl,
 } from "./remote-config.mjs";
 
 let data = [];
@@ -74,17 +76,99 @@ async function isSignedIn() {
   }
 }
 
-// The user's own Supabase access token (lib/supabase-auth.js persists it
-// under this key). Forwarded to the offscreen document, which attaches it
-// to the WebRTC signaling POST; the backend verifies it and bills the
-// session to this user. The service_role key never enters the extension.
-async function getAccessToken() {
+// The user's own Supabase session (lib/supabase-auth.js persists it under
+// this key). The access token is forwarded to the offscreen document,
+// which attaches it to the WebRTC signaling POST; the backend verifies it
+// and bills the session to this user. The service_role key never enters
+// the extension.
+//
+// The worker can't run the overlay's classic supabase-auth.js (window
+// script), so it refreshes the stored session itself before spending it:
+// without this, the first capture started after the access token expired
+// (~1h) signaled with a dead token, the backend answered 401, and the
+// session-expired path wiped a session whose refresh token was still
+// valid — the "signed out after some time" symptom.
+const REFRESH_SKEW_MS = 60 * 1000;
+
+async function readStoredSession() {
   try {
     const res = await chrome.storage.local.get("sonarisSupabaseSession");
-    return res?.sonarisSupabaseSession?.access_token || null;
+    return res?.sonarisSupabaseSession || null;
   } catch (e) {
     return null;
   }
+}
+
+async function writeStoredSession(session) {
+  try {
+    await chrome.storage.local.set({ sonarisSupabaseSession: session });
+  } catch (e) {
+    // Storage unavailable — the fresh token still goes out on this start.
+  }
+}
+
+// Refresh a stored session whose access token is expired. Resolves to the
+// new session, or null when the backend rejected the grant (400/401 — the
+// stored session is cleared then). Throws on transient failures, in which
+// case the caller falls back to the stale token and the signaling 401
+// path (which retries once after its own refresh) decides.
+async function refreshStoredSession(session) {
+  const remote = await getRemoteConfig();
+  const base = String(
+    resolveSupabaseUrl(remote, DEFAULT_CONFIG.supabase_url) || "",
+  ).replace(/\/$/, "");
+  const anonKey = resolveSupabaseAnonKey(
+    remote,
+    DEFAULT_CONFIG.supabase_anon_key,
+  );
+  const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { apikey: anonKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  });
+  // Only 400/401 means the grant itself is dead (expired, revoked,
+  // rotated): discard the stored session. Anything else is transient.
+  if (res.status === 400 || res.status === 401) {
+    await clearExpiredClientSession();
+    return null;
+  }
+  if (!res.ok) throw new Error(`Session refresh failed (${res.status})`);
+  const data = await res.json();
+  if (!data?.access_token) throw new Error("Session refresh failed (bad_response)");
+  const next = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token || session.refresh_token,
+    expires_at: Date.now() + Number(data.expires_in || 3600) * 1000,
+    user: data.user || session.user || null,
+  };
+  await writeStoredSession(next);
+  return next;
+}
+
+// Usable access token for signaling: silently refreshed when expired, so
+// an old-but-valid login survives across browser restarts. Null only when
+// no session exists or the grant was rejected (storage already cleared).
+async function getAccessToken() {
+  const session = await readStoredSession();
+  if (!session?.access_token) return null;
+  if (!session.refresh_token) return session.access_token;
+  if ((session.expires_at || 0) - Date.now() >= REFRESH_SKEW_MS) {
+    return session.access_token;
+  }
+  try {
+    const next = await refreshStoredSession(session);
+    return next ? next.access_token : null;
+  } catch (e) {
+    return session.access_token; // transient: best effort, 401 path retries
+  }
+}
+
+// Refresh token for the offscreen document's own signaling-401 retry (long
+// recordings outlive one access token). Read after getAccessToken() so a
+// just-rotated token is the one handed out.
+async function getStoredRefreshToken() {
+  const session = await readStoredSession();
+  return session?.refresh_token || null;
 }
 
 // The backend rejected the session as expired/invalid: drop the client
@@ -252,6 +336,10 @@ async function startTabRecording(tabId, { initializeOverlay = true } = {}) {
     tabId,
     data: streamId,
     authToken: await getAccessToken(),
+    // The offscreen document retries once with a fresh token when the
+    // backend rejects the one above (long recordings outlive it); read
+    // after getAccessToken() so rotation hands out the newest grant.
+    refreshToken: await getStoredRefreshToken(),
     clientSessionId:
       globalThis.crypto?.randomUUID?.() ??
       `${Date.now()}-${Math.random().toString(36).slice(2)}`,

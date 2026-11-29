@@ -199,11 +199,35 @@
     }
     const url = NS.sonarisConfig?.quotaUrl?.();
     if (!url) return null;
-    const res = await fetchJson(url, { Authorization: `Bearer ${token}` });
+    let res = await fetchJson(url, { Authorization: `Bearer ${token}` });
     if (res.status === 401) {
-      // Token died between restore and use: drop to signed-out.
-      await NS.userStore.signOut();
-      throw new Error("Session expired. Please sign in again.");
+      // A 401 alone doesn't prove the session is dead: the access token
+      // may simply have expired between restore and use. Refresh once
+      // and retry with the new token before concluding anything.
+      let retry = null;
+      try {
+        const s = await NS.supabaseAuth?.refreshSession?.();
+        if (s?.access_token && s.access_token !== token) {
+          retry = await fetchJson(url, { Authorization: `Bearer ${s.access_token}` });
+        }
+      } catch (e) { /* no new token: grant state decided below */ }
+      if (retry?.ok) {
+        res = retry;
+      } else {
+        if (retry && retry.status !== 401) throw new Error(`Quota request failed (${retry.status})`);
+        if (!retry && NS.supabaseAuth?.getSession?.()?.refresh_token) {
+          // No new token, but the grant wasn't rejected either (transient
+          // refresh failure): the stored refresh token may still be
+          // valid, so stay signed in and let the next open retry instead
+          // of wiping the session on a hiccup.
+          throw new Error("Quota request failed (401)");
+        }
+        // No session left (the refresh rejected the grant), no refresh
+        // token to try with, or even a fresh token is rejected: drop to
+        // signed-out.
+        await NS.userStore.signOut();
+        throw new Error("Session expired. Please sign in again.");
+      }
     }
     if (!res.ok) throw new Error(`Quota request failed (${res.status})`);
     const snap = res.body;

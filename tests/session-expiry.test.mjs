@@ -18,7 +18,7 @@ const SUPA_USER = {
 const menuActions = (sent) =>
   sent.filter((m) => m && m.type === "sonaris-menu-action").map((m) => m.action);
 
-function loadExpiredHarness({ quotaStatus = 200, userStatus = 200, refreshStatus = 200, shared } = {}) {
+function loadExpiredHarness({ quotaStatus = 200, userStatus = 200, refreshStatus = 200, shared, refreshImpl = null, quotaImpl = null } = {}) {
   const sent = [];
   const stored = shared || {};
   const listeners = [];
@@ -73,6 +73,7 @@ function loadExpiredHarness({ quotaStatus = 200, userStatus = 200, refreshStatus
         return ok({ access_token: "atk", refresh_token: "rtk", expires_in: 3600, user: SUPA_USER });
       }
       if (u.includes("/token?grant_type=refresh_token")) {
+        if (refreshImpl) return refreshImpl(opts, { ok, fail });
         if (refreshStatus !== 200) return fail(refreshStatus);
         return ok({ access_token: "atk2", refresh_token: "rtk2", expires_in: 3600, user: SUPA_USER });
       }
@@ -81,6 +82,7 @@ function loadExpiredHarness({ quotaStatus = 200, userStatus = 200, refreshStatus
         return ok(SUPA_USER);
       }
       if (u.includes("/me/quota")) {
+        if (quotaImpl) return quotaImpl(opts?.headers?.Authorization, { ok, fail });
         if (quotaStatus !== 200) return fail(quotaStatus);
         return ok({
           user_id: "user-1",
@@ -216,4 +218,79 @@ test("restore with a dead session signs out instead of staying unlocked", async 
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(second.stored.sonarisSupabaseSession, undefined);
   assert.equal(second.store.getState().signedIn, false);
+});
+
+test("stale-token quota 401 refreshes and retries instead of signing out", async () => {
+  // The access token expired between restore and use: the first quota read
+  // 401s, but the grant is valid — one silent refresh + retry must heal
+  // the overlay instead of dropping it to the sign-in gate.
+  let refreshCalls = 0;
+  const snap = {
+    user_id: "user-1",
+    email: "ada@sonaris.local",
+    plan: "Free",
+    used_seconds: 120,
+    limit_seconds: 6000,
+    remaining_seconds: 5880,
+  };
+  const { store, stored, sent } = loadExpiredHarness({
+    refreshImpl: (_opts, { ok }) => {
+      refreshCalls += 1;
+      const n = refreshCalls + 1; // first refresh mints atk2, next atk3, …
+      return ok({ access_token: `atk${n}`, refresh_token: `rtk${n}`, expires_in: 3600, user: SUPA_USER });
+    },
+    quotaImpl: (auth, { ok, fail }) =>
+      String(auth || "").endsWith("atk3") ? ok(snap) : fail(401),
+  });
+  stored.sonarisSupabaseSession = {
+    access_token: "old-atk",
+    refresh_token: "rtk",
+    expires_at: Date.now() - 1000,
+    user: SUPA_USER,
+  };
+  stored.sonarisUserState = {
+    signedIn: true,
+    user: { id: "user-1", name: "Ada Lovelace", email: "ada@sonaris.local", initials: "AL" },
+    quota: { usedSeconds: 0, limitSeconds: 6000, remainingSeconds: 6000 },
+    plan: { name: "Free", priceLabel: "$0 / month", tagline: "For trying Sonaris" },
+  };
+  await store.load();
+  await new Promise((r) => setTimeout(r, 20));
+  // Restore already healed through the 401 (refresh #1 during load, #2 in
+  // the retry); the rotation is persisted and nobody signed out.
+  assert.equal(store.getState().signedIn, true);
+  assert.equal(store.getState().quota.usedSeconds, 120);
+  assert.equal(stored.sonarisSupabaseSession.access_token, "atk3");
+  assert.equal(stored.sonarisSupabaseSession.refresh_token, "rtk3");
+  assert.deepEqual(menuActions(sent), []);
+});
+
+test("stale-token quota 401 with transient refresh stays signed in", async () => {
+  // Same 401, but the refresh endpoint is hiccuping (500): the grant is
+  // unproven-dead, so the overlay must stay signed in with its session
+  // intact instead of wiping it.
+  const { store, stored, sent } = loadExpiredHarness({
+    refreshStatus: 500,
+    quotaImpl: (_auth, { fail }) => fail(401),
+  });
+  stored.sonarisSupabaseSession = {
+    access_token: "old-atk",
+    refresh_token: "rtk",
+    expires_at: Date.now() - 1000,
+    user: SUPA_USER,
+  };
+  stored.sonarisUserState = {
+    signedIn: true,
+    user: { id: "user-1", name: "Ada Lovelace", email: "ada@sonaris.local", initials: "AL" },
+    quota: { usedSeconds: 0, limitSeconds: 6000, remainingSeconds: 6000 },
+    plan: { name: "Free", priceLabel: "$0 / month", tagline: "For trying Sonaris" },
+  };
+  await store.load();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(store.getState().signedIn, true);
+  await assert.rejects(store.refreshQuota(), /Quota request failed \(401\)/);
+  assert.equal(store.getState().signedIn, true);
+  assert.equal(stored.sonarisSupabaseSession.access_token, "old-atk");
+  assert.equal(stored.sonarisSupabaseSession.refresh_token, "rtk");
+  assert.deepEqual(menuActions(sent), []);
 });
