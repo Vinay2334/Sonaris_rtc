@@ -27,6 +27,22 @@
     return (cfg().SUPABASE_URL || "").replace(/\/$/, "");
   }
 
+  // Inbox links from an extension signup must land on the website's
+  // verify page (allow-listed under Supabase Redirect URLs): the same
+  // `redirect_to` the website passes. Without it Supabase falls back to
+  // the Site URL and the confirmation never reaches verify.html.
+  // Trailing slashes are stripped so a configured "https://site/"
+  // still yields a valid ".../verify.html" URL; "" means unconfigured
+  // (send the request bare and let Supabase use its Site URL).
+  function emailRedirectTo() {
+    try {
+      const base = String(cfg().SITE_URL || "").replace(/\/+$/, "");
+      return base ? `${base}/verify.html` : "";
+    } catch (e) {
+      return "";
+    }
+  }
+
   function anonKey() {
     return cfg().SUPABASE_ANON_KEY || "";
   }
@@ -182,8 +198,14 @@
       return session?.access_token || null;
     },
 
-    async signUp(email, password, firstName, lastName) {
-      const res = await fetch(`${projectUrl()}/auth/v1/signup`, {
+    async signUp(email, password, firstName, lastName, redirectOverride) {
+      // Pick up a moved site before building the redirect (cheap storage
+      // read; baked-in SITE_URL stands when nothing cached yet).
+      try { await NS.sonarisConfig?.loadRemoteConfig?.(); } catch (e) { /* keep going */ }
+      const redirect = redirectOverride === undefined ? emailRedirectTo() : redirectOverride;
+      let url = `${projectUrl()}/auth/v1/signup`;
+      if (redirect) url += `?redirect_to=${encodeURIComponent(redirect)}`;
+      const res = await fetch(url, {
         method: "POST",
         headers: headers(),
         body: JSON.stringify({ email: String(email || "").trim(), password, data: { first_name: firstName, last_name: lastName } }),

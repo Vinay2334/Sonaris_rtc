@@ -8,7 +8,7 @@ import vm from "node:vm";
 
 const USER = { id: "u-9", email: "grace@sonaris.local", user_metadata: { full_name: "Grace Hopper" } };
 
-function loadAuth({ stored = {}, identity = null, refreshStatus = 200, refreshThrows = false } = {}) {
+function loadAuth({ stored = {}, identity = null, refreshStatus = 200, refreshThrows = false, siteUrl } = {}) {
   const calls = [];
   const window = {};
   const chromeStub = {
@@ -47,8 +47,38 @@ function loadAuth({ stored = {}, identity = null, refreshStatus = 200, refreshTh
   for (const file of ["lib/supabase-config.js", "lib/supabase-auth.js"]) {
     vm.runInContext(readFileSync(new URL(`../src/caption-overlay/${file}`, import.meta.url), "utf8"), context);
   }
+  if (siteUrl !== undefined) window.SonarisOverlay.sonarisConfig.SITE_URL = siteUrl;
   return { auth: window.SonarisOverlay.supabaseAuth, stored, calls };
 }
+
+test("signup passes the verify-page redirect URL", async () => {
+  const { auth, calls } = loadAuth();
+  await auth.load();
+  await auth.signUp("ada@sonaris.local", "pw", "Ada", "Lovelace");
+  const signupCall = calls.find((u) => u.includes("/auth/v1/signup"));
+  assert.ok(signupCall);
+  assert.ok(
+    signupCall.includes(`redirect_to=${encodeURIComponent("http://localhost:8080/verify.html")}`),
+    `signup URL missed the verify redirect: ${signupCall}`,
+  );
+});
+
+test("signup redirect strips trailing slashes, omits when unconfigured", async () => {
+  const custom = loadAuth({ siteUrl: "https://example.com/" });
+  await custom.auth.load();
+  await custom.auth.signUp("a@example.com", "pw", "A", "B");
+  const customCall = custom.calls.find((u) => u.includes("/auth/v1/signup"));
+  assert.ok(
+    customCall.includes(`redirect_to=${encodeURIComponent("https://example.com/verify.html")}`),
+    `trailing slash leaked into the redirect: ${customCall}`,
+  );
+
+  const bare = loadAuth({ siteUrl: "" });
+  await bare.auth.load();
+  await bare.auth.signUp("a@example.com", "pw", "A", "B");
+  const bareCall = bare.calls.find((u) => u.includes("/auth/v1/signup"));
+  assert.ok(bareCall && !bareCall.includes("redirect_to"), `unconfigured site sent a redirect: ${bareCall}`);
+});
 
 test("email sign-in persists the session", async () => {
   const { auth, stored } = loadAuth();

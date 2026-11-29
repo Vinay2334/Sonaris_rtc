@@ -406,8 +406,8 @@
       const { user } = await NS.supabaseAuth.signInWithPassword(email, password);
       return setSignedIn(user);
     },
-    async signUpWithPassword(email, password, firstName, lastName) {
-      const { session, user } = await NS.supabaseAuth.signUp(email, password, firstName, lastName);
+    async signUpWithPassword(email, password, firstName, lastName, emailRedirectTo) {
+      const { session, user } = await NS.supabaseAuth.signUp(email, password, firstName, lastName, emailRedirectTo);
       // Email confirmation on: no session yet — stay signed out with a
       // message for the gate; the user signs in after clicking the link.
       if (!session) return { needsConfirmation: true, user: userFromSupabase(user) };
