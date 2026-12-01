@@ -40,13 +40,16 @@
   }
 
   // value: 0..max — shadcn Progress (Radix) semantics: role + aria values.
-  function progress(used, limit) {
-    const wrap = el("div", "ui-progress");
+  // variant (optional): "cyan" | "slate" | "amber" — tints the bar for the
+  // user menu's tier-aware quota states. Omitted: the legacy neutral bar.
+  function progress(used, limit, variant) {
+    const tone = variant === "cyan" || variant === "slate" || variant === "amber" ? variant : null;
+    const wrap = el("div", "ui-progress" + (tone ? ` ui-progress--${tone}` : ""));
     wrap.setAttribute("role", "progressbar");
     wrap.setAttribute("aria-valuemin", "0");
     wrap.setAttribute("aria-valuemax", String(limit));
     wrap.setAttribute("aria-valuenow", String(Math.min(used, limit)));
-    const bar = el("div", "ui-progress-bar");
+    const bar = el("div", "ui-progress-bar" + (tone ? ` ui-progress-bar--${tone}` : ""));
     bar.style.width = `${limit > 0 ? Math.min(100, (used / limit) * 100) : 0}%`;
     wrap.appendChild(bar);
     return wrap;

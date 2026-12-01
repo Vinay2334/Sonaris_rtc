@@ -36,7 +36,7 @@
     function render() {
       if (destroyed) return;
       const s = userStore.getState();
-      const { usedMinutes: used, limitMinutes: limit } = userStore.quotaMinutes(s);
+      const { usedMinutes: used, limitMinutes: limit, remainingMinutes } = userStore.quotaMinutes(s);
       popup.replaceChildren();
 
       // Account
@@ -62,42 +62,91 @@
             } }),
       );
 
-      // Quota
-      popup.appendChild(ui.separator());
-      popup.appendChild(sectionLabel(icons.gauge, "Quota"));
-      const { remainingMinutes } = userStore.quotaMinutes(s);
-      const quotaRow = ui.el("div", "um-row");
-      quotaRow.append(
-        ui.el("span", "um-value", "Subtitle minutes"),
-        ui.el("span", "um-value", `${used} / ${limit} min`),
-      );
-      popup.append(
-        quotaRow,
-        ui.progress(used, limit),
-        ui.el("div", "um-muted", `${remainingMinutes} min remaining`),
-      );
-
-      // User plan
-      popup.appendChild(ui.separator());
-      popup.appendChild(sectionLabel(icons.crown, "User plan"));
-      const planRow = ui.el("div", "um-plan-row");
-      const planText = ui.el("div");
-      planText.append(
-        ui.el("div", "um-value", `${s.plan.name} plan · ${s.plan.priceLabel}`),
-        ui.el("div", "um-muted", s.plan.tagline),
-      );
-      planRow.append(planText, ui.badge(s.plan.name, "outline"));
-      popup.appendChild(planRow);
+      // Quota presentation adapts to tier + usage (display only: caps and
+      // billing stay backend-side). Free keeps the prominent QUOTA section
+      // above the plan card; paid tiers tuck a low-key usage row below the
+      // plan card, turning amber with an inline upgrade link at >= 80%.
+      const planKey = String(s.plan?.name || "Free").trim().toLowerCase();
+      const isPaid = planKey === "starter" || planKey === "pro" || planKey === "studio";
+      const limitSeconds = Number(s.quota?.limitSeconds) || 0;
+      const usedSeconds = Number(s.quota?.usedSeconds) || 0;
+      const usageRatio = limitSeconds > 0 ? usedSeconds / limitSeconds : 0;
+      const isWarning = isPaid && usageRatio >= 0.8;
       // Upgrade points at the plan one step above the current one in
       // catalog order (hidden on the top plan): Free -> Starter -> Pro -> Studio.
       const target = userStore.getUpgradeTarget?.(s.plan.name) ?? null;
-      if (target) {
-        const upgrade = ui.el("div", "um-stack");
-        upgrade.appendChild(ui.button({
-          variant: "default", label: `Upgrade to ${target.name}`, icon: icons.zap,
-          onClick: () => userStore.upgrade(),
-        }));
-        popup.appendChild(upgrade);
+
+      function renderQuotaProminent() {
+        popup.appendChild(ui.separator());
+        popup.appendChild(sectionLabel(icons.gauge, "Quota"));
+        const quotaRow = ui.el("div", "um-row");
+        quotaRow.append(
+          ui.el("span", "um-value", "Subtitle minutes"),
+          ui.el("span", "um-value", `${used} / ${limit} min`),
+        );
+        popup.append(
+          quotaRow,
+          ui.progress(used, limit, "cyan"),
+          ui.el("div", "um-muted", `${remainingMinutes} min remaining`),
+        );
+      }
+
+      function renderPlanCard() {
+        popup.appendChild(ui.separator());
+        popup.appendChild(sectionLabel(icons.crown, "User plan"));
+        const planRow = ui.el("div", "um-plan-row");
+        const planText = ui.el("div");
+        planText.append(
+          ui.el("div", "um-value", `${s.plan.name} plan · ${s.plan.priceLabel}`),
+          ui.el("div", "um-muted", s.plan.tagline),
+        );
+        planRow.append(planText, ui.badge(s.plan.name, "outline"));
+        popup.appendChild(planRow);
+        if (target) {
+          const upgrade = ui.el("div", "um-stack");
+          upgrade.appendChild(ui.button({
+            variant: "default", label: `Upgrade to ${target.name}`, icon: icons.zap,
+            onClick: () => userStore.upgrade(),
+          }));
+          popup.appendChild(upgrade);
+        }
+      }
+
+      function renderUsageCompact() {
+        const usage = ui.el("div", "um-usage" + (isWarning ? " um-usage--warning" : " um-usage--calm"));
+        if (isWarning) {
+          const usageRow = ui.el("div", "um-row");
+          usageRow.appendChild(
+            ui.el("span", "um-remaining--warning", `${remainingMinutes} min left today`),
+          );
+          // Starter/Pro near the daily cap get a subtle inline upsell;
+          // Studio (top plan) has no target and shows none.
+          if (target && (planKey === "starter" || planKey === "pro")) {
+            const link = ui.el("a", "um-upgrade-link", `Upgrade to ${target.name}`);
+            link.setAttribute("href", "#");
+            link.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              userStore.upgrade();
+            });
+            usageRow.appendChild(link);
+          }
+          usage.append(usageRow, ui.progress(used, limit, "amber"));
+        } else {
+          usage.append(
+            ui.el("div", "um-usage-row", `Daily usage: ${used} / ${limit} min (resets daily)`),
+            ui.progress(used, limit, "slate"),
+          );
+        }
+        popup.appendChild(usage);
+      }
+
+      if (!isPaid) {
+        renderQuotaProminent();
+        renderPlanCard();
+      } else {
+        renderPlanCard();
+        renderUsageCompact();
       }
 
       // Support: plain-text email row so users can reach us from the overlay.

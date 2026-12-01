@@ -73,6 +73,22 @@
     .ui-separator { height: 1px; background: rgba(255,255,255,0.12); margin: 12px 0; }
     .ui-progress { height: 8px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
     .ui-progress-bar { height: 100%; border-radius: 999px; background: #fafafa; transition: width 0.3s ease; }
+    /* Tier-aware quota tones: cyan (free, prominent), slate (paid, low-key),
+       amber (paid, near the daily cap). Same dark surface + 8px rhythm. */
+    .ui-progress-bar--cyan { background: linear-gradient(90deg, #22d3ee, #3b82f6); }
+    .ui-progress--slate { height: 4px; background: rgba(255,255,255,0.08); }
+    .ui-progress-bar--slate { background: #64748b; }
+    .ui-progress-bar--amber { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+    /* Compact usage tucked below the plan card on paid tiers. */
+    .um-usage { margin-top: 12px; }
+    .um-usage-row { font-size: 11px; color: rgba(255,255,255,0.5); margin-bottom: 6px; }
+    .um-usage--warning .ui-progress { margin-top: 6px; }
+    .um-remaining--warning { font-size: 12px; font-weight: 600; color: #fbbf24; }
+    .um-upgrade-link {
+      font-size: 11px; color: rgba(255,255,255,0.65);
+      text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+    }
+    .um-upgrade-link:hover { color: #fff; }
     .ui-button {
       display: inline-flex; align-items: center; justify-content: center; gap: 7px;
       height: 32px; padding: 0 14px; border-radius: 8px; width: 100%;
