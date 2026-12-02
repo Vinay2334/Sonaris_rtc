@@ -19,5 +19,6 @@
     connMessage: null, connAttempt: null, connMaxAttempts: null,
     watchdogTimer: null, onWindowPointerDown: null, onWindowPointerMove: null,
     onWindowPointerUp: null,
+    view: "live", historyBtn: null, historyMenu: null, historyDetail: null,
   };
 })();

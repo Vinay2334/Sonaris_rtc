@@ -42,6 +42,11 @@
       S.headerWrap = null;
       S.header = null;
       S.body = null;
+      S.historyBtn = null;
+      S.historyMenu?.destroy();
+      S.historyMenu = null;
+      S.historyDetail = null;
+      S.view = "live";
       S.statusBar = null;
       S.playBtn = null;
       S.retryBtn = null;
@@ -93,6 +98,7 @@
     }
     S.resizeObserver?.disconnect();
     S.userMenu?.destroy();
+    S.historyMenu?.destroy();
     S.signInGate?.destroy();
     S.unsubscribeAuth?.();
     S.host = null;
@@ -101,6 +107,10 @@
     S.headerWrap = null;
     S.header = null;
     S.body = null;
+    S.historyBtn = null;
+    S.historyMenu = null;
+    S.historyDetail = null;
+    S.view = "live";
     S.statusBar = null;
     S.playBtn = null;
     S.retryBtn = null;
@@ -152,6 +162,24 @@
     // even when the user never touches the dropdowns.
     NS.sendConfig();
 
+    // History (clock) immediately left of the hamburger menu. Like the
+    // hamburger, it opens a popup menu — it never populates the overlay.
+    S.historyBtn = document.createElement("button");
+    S.historyBtn.type = "button";
+    S.historyBtn.className = "sonaris-history-btn";
+    S.historyBtn.title = "Transcript history";
+    S.historyBtn.setAttribute("aria-label", "Open transcript history");
+    S.historyBtn.setAttribute("aria-haspopup", "dialog");
+    S.historyBtn.setAttribute("aria-expanded", "false");
+    S.historyBtn.innerHTML = NS.icons?.clock || "◷";
+    S.historyBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      NS.toggleHistoryMenu?.();
+    });
+    S.historyBtn.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") S.historyMenu?.close();
+    });
+
     const divider = document.createElement("div");
     divider.className = "header-divider";
 
@@ -181,6 +209,24 @@
             S.modeDropdown?.close();
             S.modelTierDropdown?.close();
             S.targetDropdown?.close();
+            S.historyMenu?.close();
+          }
+        },
+      });
+    }
+
+    // History popup menu (past sessions), built by
+    // caption-overlay/components/history.js. Opening it closes the other
+    // menus so only one popup is ever visible.
+    if (window.SonarisOverlay?.createHistoryMenu) {
+      S.historyMenu = window.SonarisOverlay.createHistoryMenu({
+        onOpenChange(open) {
+          S.container?.classList.toggle("history-menu-open", open);
+          if (open) {
+            S.modeDropdown?.close();
+            S.modelTierDropdown?.close();
+            S.targetDropdown?.close();
+            S.userMenu?.close();
           }
         },
       });
@@ -191,9 +237,11 @@
     S.header.appendChild(S.modelTierDropdown.el);
     S.header.appendChild(S.targetDropdown.el);
     S.header.appendChild(divider);
+    S.header.appendChild(S.historyBtn);
     if (S.userMenu) S.header.appendChild(S.userMenu.button);
     S.header.appendChild(closeBtn);
     S.headerWrap.appendChild(S.header);
+    if (S.historyMenu) S.headerWrap.appendChild(S.historyMenu.menu);
     if (S.userMenu) S.headerWrap.appendChild(S.userMenu.popup);
     S.container.appendChild(S.headerWrap);
 
@@ -216,6 +264,13 @@
     S.body = document.createElement("div");
     S.body.className = "sonaris-body";
     S.container.appendChild(S.body);
+
+    // Sidebar detail view for one history session (everything about it
+    // in one clean column). Hidden until a menu row opens it.
+    if (NS.createHistoryDetail) {
+      S.historyDetail = NS.createHistoryDetail();
+      S.container.appendChild(S.historyDetail.el);
+    }
 
     NS.createStatusBar();
 
@@ -243,6 +298,7 @@
         S.modelTierDropdown.close();
         S.targetDropdown.close();
         S.userMenu?.close();
+        S.historyMenu?.close();
       }
     };
     window.addEventListener("pointerdown", S.onWindowPointerDown);
@@ -255,6 +311,9 @@
       }
       if (!e.target.closest(".sonaris-user-menu, .sonaris-hamburger-btn")) {
         S.userMenu?.close();
+      }
+      if (!e.target.closest(".sonaris-history-menu, .sonaris-history-btn")) {
+        S.historyMenu?.close();
       }
     });
 
@@ -281,6 +340,7 @@
       if (
         e.target.closest(".dd-menu") ||
         e.target.closest(".sonaris-close-btn") ||
+        e.target.closest(".sonaris-history-btn") ||
         e.target.closest(".sonaris-hamburger-btn") ||
         e.target.closest(".sonaris-user-menu")
       )

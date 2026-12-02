@@ -20,7 +20,15 @@
       S.targetDropdown?.close();
       S.userMenu?.close();
       NS.clearWatchdog();
-      if (S.body) S.body.innerHTML = "";
+      // Signed out: drop back to live captions so history (auth-gated
+      // fetches) never stays open behind the sign-in gate.
+      S.view = "live";
+      S.historyMenu?.close();
+      S.historyBtn?.classList.remove("is-active");
+      if (S.historyDetail) S.historyDetail.el.hidden = true;
+      if (S.body) { S.body.innerHTML = ""; S.body.style.display = ""; }
+      if (S.statusBar) S.statusBar.style.display = "";
+      S.historyBtn?.classList.remove("is-active");
       S.currentLine = null;
       S.currentItemId = null;
     } else if (!wasSignedIn) {

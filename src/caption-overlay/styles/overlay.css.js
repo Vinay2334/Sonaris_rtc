@@ -335,23 +335,39 @@
       }
 
       .sonaris-body::-webkit-scrollbar,
-      .dd-menu::-webkit-scrollbar {
+      .dd-menu::-webkit-scrollbar,
+      .sonaris-history-menu::-webkit-scrollbar,
+      .history-detail::-webkit-scrollbar,
+      .history-transcript::-webkit-scrollbar,
+      .history-summary-body::-webkit-scrollbar {
         width: 5px;
       }
 
       .sonaris-body::-webkit-scrollbar-track,
-      .dd-menu::-webkit-scrollbar-track {
+      .dd-menu::-webkit-scrollbar-track,
+      .sonaris-history-menu::-webkit-scrollbar-track,
+      .history-detail::-webkit-scrollbar-track,
+      .history-transcript::-webkit-scrollbar-track,
+      .history-summary-body::-webkit-scrollbar-track {
         background: transparent;
       }
 
       .sonaris-body::-webkit-scrollbar-thumb,
-      .dd-menu::-webkit-scrollbar-thumb {
+      .dd-menu::-webkit-scrollbar-thumb,
+      .sonaris-history-menu::-webkit-scrollbar-thumb,
+      .history-detail::-webkit-scrollbar-thumb,
+      .history-transcript::-webkit-scrollbar-thumb,
+      .history-summary-body::-webkit-scrollbar-thumb {
         background: rgba(255, 255, 255, 0.18);
         border-radius: 999px;
       }
 
       .sonaris-body::-webkit-scrollbar-thumb:hover,
-      .dd-menu::-webkit-scrollbar-thumb:hover {
+      .dd-menu::-webkit-scrollbar-thumb:hover,
+      .sonaris-history-menu::-webkit-scrollbar-thumb:hover,
+      .history-detail::-webkit-scrollbar-thumb:hover,
+      .history-transcript::-webkit-scrollbar-thumb:hover,
+      .history-summary-body::-webkit-scrollbar-thumb:hover {
         background: rgba(255, 255, 255, 0.32);
       }
 
@@ -575,6 +591,144 @@
       /* display:flex above beats the hidden attribute; restore it. */
       .sonaris-play-btn[hidden] {
         display: none;
+      }
+
+      /* History button (clock) — same hitbox as the close button. */
+      .sonaris-history-btn {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.06);
+        color: rgba(255, 255, 255, 0.7);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        padding: 0;
+        outline: none;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      .sonaris-history-btn:hover,
+      .sonaris-history-btn[aria-expanded="true"] {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+      }
+      .sonaris-history-btn.is-active {
+        background: rgba(99, 102, 241, 0.3);
+        border-color: rgba(99, 102, 241, 0.7);
+        color: #fff;
+      }
+
+      /* History popup menu: same second-panel treatment as the user menu. */
+      .sonaris-history-menu {
+        position: absolute; top: calc(100% + 8px); right: 0; width: 320px;
+        max-width: calc(100vw - 24px); max-height: 320px; overflow-y: auto;
+        padding: 12px 12px 10px; z-index: 30;
+        background: rgba(18,18,22,0.94); color: #fafafa;
+        backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%);
+        border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+        box-shadow: 0 16px 40px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,0,0,0.2);
+        opacity: 0; visibility: hidden; transform: translateY(-6px) scale(0.98);
+        transform-origin: top right; cursor: default; user-select: none;
+        transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16,1,0.3,1), visibility 0.18s;
+      }
+      .sonaris-history-menu.is-open { opacity: 1; visibility: visible; transform: translateY(0) scale(1); }
+      .sonaris-panel.history-menu-open .sonaris-header-wrap {
+        opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto;
+      }
+      .hm-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+      .hm-title { font-size: 13px; font-weight: 600; color: #fff; }
+      .hm-refresh {
+        width: 24px; height: 24px; border-radius: 7px;
+        border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.06);
+        color: rgba(255,255,255,0.7); display: inline-flex; align-items: center;
+        justify-content: center; cursor: pointer; padding: 0; outline: none;
+      }
+      .hm-refresh:hover { background: rgba(255,255,255,0.14); color: #fff; }
+      .hm-list { display: flex; flex-direction: column; gap: 6px; }
+      .hm-row {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 8px; width: 100%; text-align: left;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.1); border-radius: 8px;
+        padding: 8px 10px; color: #fff; cursor: pointer;
+      }
+      .hm-row:hover { background: rgba(255,255,255,0.12); }
+      .hm-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+      .hm-row-title {
+        font-size: 12.5px; font-weight: 600;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .hm-row-meta { font-size: 11px; color: rgba(255,255,255,0.6); }
+      .hm-badges { display: flex; gap: 4px; flex-shrink: 0; }
+      .history-status { font-size: 12px; color: rgba(255,255,255,0.6); min-height: 16px; }
+      /* Sidebar detail view: one session, one clean column. */
+      .history-detail {
+        flex: 1; min-height: 0; overflow-y: auto;
+        padding: 12px 16px 14px;
+        display: flex; flex-direction: column; gap: 10px;
+      }
+      .history-detail[hidden] { display: none; }
+      .history-detail-head { display: flex; align-items: flex-start; gap: 10px; }
+      .history-detail-titles { flex: 1; min-width: 0; padding-top: 2px; }
+      .history-detail-title {
+        font-size: 13px; font-weight: 600; color: #fff;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .history-detail-meta { font-size: 11px; color: rgba(255,255,255,0.55); margin-top: 2px; }
+      .history-section-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .history-section-label {
+        font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+        text-transform: uppercase; color: rgba(255,255,255,0.55);
+      }
+      .history-seg {
+        display: inline-flex; gap: 2px; padding: 2px;
+        background: rgba(255,255,255,0.07);
+        border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+      }
+      .history-seg-btn {
+        border: 0; background: transparent; color: rgba(255,255,255,0.65);
+        font-size: 11px; font-weight: 600; padding: 3px 9px;
+        border-radius: 6px; cursor: pointer;
+      }
+      .history-seg-btn.is-active { background: rgba(99,102,241,0.4); color: #fff; }
+      .history-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .history-actions .dd-field { flex: 0 1 auto; min-width: 130px; }
+      .history-btn {
+        display: inline-flex; align-items: center; gap: 5px;
+        font-size: 12px; font-weight: 500;
+        background: rgba(255,255,255,0.07);
+        border: 1px solid rgba(255,255,255,0.14);
+        border-radius: 8px;
+        color: #f3f4f6;
+        padding: 5px 9px;
+        cursor: pointer;
+      }
+      .history-btn:hover { background: rgba(255,255,255,0.14); }
+      .history-btn:disabled { opacity: 0.6; cursor: default; }
+      .history-btn--wide { width: 100%; justify-content: center; }
+      .history-btn--danger:hover { background: rgba(239,68,68,0.25); border-color: rgba(239,68,68,0.5); }
+      .history-btn svg { flex-shrink: 0; }
+      .history-summary {
+        background: rgba(99,102,241,0.14);
+        border: 1px solid rgba(99,102,241,0.35);
+        border-radius: 8px;
+        padding: 8px 10px;
+      }
+      .history-summary-title { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #c7d2fe; margin-bottom: 4px; }
+      .history-summary-body { font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; color: #fff; max-height: 160px; overflow-y: auto; }
+      .history-transcript {
+        font-size: 13px; line-height: 1.55;
+        white-space: pre-wrap; overflow-wrap: break-word;
+        background: rgba(0,0,0,0.25);
+        border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 8px;
+        padding: 10px 12px;
+        max-height: 240px;
+        overflow-y: auto;
+        color: rgba(255,255,255,0.92);
       }
 
       @keyframes sonaris-pulse {

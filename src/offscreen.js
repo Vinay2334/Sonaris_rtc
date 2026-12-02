@@ -159,6 +159,9 @@ function createSession(tabId) {
     // the backend switches engines on the fly when it changes.
     // Defaults to base.
     modelTier: null,
+    // Tab metadata for transcript history (one row per capture stream).
+    tabTitle: null,
+    pageUrl: null,
     // Control payloads queued while the DataChannel is not open yet.
     pendingControl: [],
     // Connection lifecycle for the overlay's error/retry UI. While
@@ -266,6 +269,28 @@ function sendLangConfig(session) {
   session.pendingControl.push(payload);
 }
 
+function sessionMetaPayload(session) {
+  const payload = { type: "session.meta" };
+  if (session.tabTitle) payload.tab_title = session.tabTitle;
+  if (session.pageUrl) payload.page_url = session.pageUrl;
+  return JSON.stringify(payload);
+}
+
+function sendSessionMeta(session) {
+  if (!session.tabTitle && !session.pageUrl) return;
+  const payload = sessionMetaPayload(session);
+  if (session.audioChannel?.readyState === "open") {
+    try {
+      session.audioChannel.send(payload);
+      return;
+    } catch (e) {
+      console.warn("session.meta send failed, queueing:", e);
+    }
+  }
+  if (session.pendingControl.length > 4) session.pendingControl.shift();
+  session.pendingControl.push(payload);
+}
+
 function applyLangConfig(tabId, config) {
   pendingLangConfig.set(tabId, config);
   const session = sessions.get(tabId);
@@ -346,7 +371,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           await startRecording(message.tabId, message.data, {
             authToken: message.authToken || null,
             clientSessionId: message.clientSessionId || null,
+            tabTitle: message.tabTitle || null,
+            pageUrl: message.pageUrl || null,
           });
+          break;
+        case "session-meta":
+          if (message.tabId == null) {
+            throw new Error("session-meta missing tabId");
+          }
+          {
+            const s = sessions.get(message.tabId);
+            if (s) {
+              if (typeof message.tabTitle === "string" && message.tabTitle.trim()) s.tabTitle = message.tabTitle.trim().slice(0, 500);
+              if (typeof message.pageUrl === "string" && message.pageUrl) s.pageUrl = message.pageUrl.slice(0, 2048);
+              sendSessionMeta(s);
+            }
+          }
           break;
         case "stop-recording":
           if (message.tabId == null) {
@@ -722,6 +762,7 @@ function scheduleReconnect(session) {
       if (ok) {
         // A fresh server-side session lost the previous language state.
         sendLangConfig(current);
+        sendSessionMeta(current);
       }
     })().catch((e) => {
       console.warn("Background reconnect failed:", e?.message || e);
@@ -754,7 +795,7 @@ async function retryConnection(tabId) {
   if (session.connectionPromise) return;
   session.connectAttempt = 0;
   const ok = await ensureConnection(session);
-  if (ok) sendLangConfig(session);
+  if (ok) { sendLangConfig(session); sendSessionMeta(session); }
 }
 
 async function startRecording(tabId, streamId, opts = {}) {
@@ -779,6 +820,8 @@ async function startRecording(tabId, streamId, opts = {}) {
   session.clientSessionId =
     opts.clientSessionId || session.clientSessionId || `tab-${tabId}-${Date.now()}`;
   session.authTerminal = null;
+  if (typeof opts.tabTitle === "string" && opts.tabTitle.trim()) session.tabTitle = opts.tabTitle.trim().slice(0, 500);
+  if (typeof opts.pageUrl === "string" && opts.pageUrl) session.pageUrl = opts.pageUrl.slice(0, 2048);
   // Picks announced before this session existed (content-script defaults).
   const knownLang = pendingLangConfig.get(tabId);
   if (knownLang) {
@@ -867,6 +910,7 @@ async function startRecording(tabId, streamId, opts = {}) {
         // re-assert it before the audio it describes. sendChunk also
         // asserts per chunk, so this covers the empty-preRoll case too.
         if (session.langConfig) sendLangConfig(session);
+        sendSessionMeta(session);
         while (session.preRollChunks.length > 0) {
           sendChunk(session, session.preRollChunks.shift());
         }
@@ -920,6 +964,8 @@ async function startRecording(tabId, streamId, opts = {}) {
     clearCaptions(session);
     // Announce the mode/target (queued until the channel opens).
     sendLangConfig(session);
+    // Delayed SPA title updates ride the same control queue.
+    sendSessionMeta(session);
     updateRecordingHash();
     console.log("Windowlocation", window.location);
   } catch (e) {
@@ -1065,6 +1111,8 @@ async function exchangeOffer(localDescription, session) {
     type: localDescription.type,
     client_session_id: session?.clientSessionId || undefined,
     model_tier: normalizeModelTier(session?.modelTier) || "base",
+    tab_title: session?.tabTitle || undefined,
+    page_url: session?.pageUrl || undefined,
   });
   const signalOnce = (token) => {
     const headers = { "Content-Type": "application/json" };

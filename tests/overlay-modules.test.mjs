@@ -14,9 +14,12 @@ const ORDER = [
   "styles/overlay.css.js",
   "components/dropdown.js",
   "components/status-bar.js",
+  "components/history.js",
   "components/subtitle-panel.js",
   "components/captions.js",
   "lib/icons.js",
+  "lib/supabase-config.js",
+  "lib/supabase-auth.js",
   "lib/user-store.js",
   "components/ui.js",
   "styles/user-menu.css.js",
@@ -40,9 +43,10 @@ function loadAll() {
 
 test("split modules register the full overlay surface in load order", () => {
   const NS = loadAll();
-  for (const key of ["constants", "state", "userStore", "ui", "icons"]) {
+  for (const key of ["constants", "state", "userStore", "ui", "icons", "supabaseAuth", "sonarisConfig"]) {
     assert.ok(NS[key], `${key} must be registered`);
   }
+  assert.equal(typeof NS.sonarisConfig.historyUrl, "function");
   for (const fn of [
     "isSignedIn", "applyAuthState", "updateTargetVisibility", "sendConfig",
     "sendPauseState", "updateStatusUI", "clearWatchdog", "armWatchdog",
@@ -50,6 +54,8 @@ test("split modules register the full overlay surface in load order", () => {
     "createStyles", "createStatusBar", "makeDropdown", "closeAndTeardown",
     "ensureOverlay", "scrollToBottom", "trimLines", "show",
     "createUserMenu", "createSignInGate",
+    "createHistoryMenu", "toggleHistoryMenu",
+    "createHistoryDetail", "openHistoryDetail", "closeHistoryDetail",
   ]) {
     assert.equal(typeof NS[fn], "function", `${fn} must be registered`);
   }

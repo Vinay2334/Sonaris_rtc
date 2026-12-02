@@ -36,6 +36,7 @@ async function ensureCaptionScript(tabId) {
         "caption-overlay/styles/overlay.css.js",
         "caption-overlay/components/dropdown.js",
         "caption-overlay/components/status-bar.js",
+        "caption-overlay/components/history.js",
         "caption-overlay/components/subtitle-panel.js",
         "caption-overlay/components/captions.js",
         "caption-overlay/lib/icons.js",
@@ -319,6 +320,19 @@ async function startTabRecording(tabId, { initializeOverlay = true } = {}) {
     targetTabId: tabId,
   });
 
+  // Tab metadata for transcript history (one row per capture stream).
+  let tabTitle = null;
+  let pageUrl = null;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab) {
+      if (typeof tab.title === "string" && tab.title.trim()) tabTitle = tab.title.trim().slice(0, 500);
+      if (typeof tab.url === "string" && tab.url) pageUrl = tab.url.slice(0, 2048);
+    }
+  } catch (e) {
+    // Tab metadata is best-effort; history still records without it.
+  }
+
   recordingTabs.add(tabId);
   if(initializeOverlay) await ensureCaptionScript(tabId);
 
@@ -343,6 +357,8 @@ async function startTabRecording(tabId, { initializeOverlay = true } = {}) {
     clientSessionId:
       globalThis.crypto?.randomUUID?.() ??
       `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    tabTitle,
+    pageUrl,
   };
   try {
     for (let attempt = 0; attempt < 20; attempt++) {
@@ -405,7 +421,25 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // re-showing; silence means the page (and its overlay) is gone, so stop
 // that tab's session instead of captioning a document that no longer
 // exists (and billing audio nobody watches).
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  // Delayed SPA title/url updates for transcript history (same capture row).
+  if (recordingTabs.has(tabId) && (changeInfo.title || changeInfo.url || tab?.title || tab?.url)) {
+    try {
+      const current = tab?.title || changeInfo.title
+        ? (tab && typeof tab.title === "string" ? tab.title : changeInfo.title)
+        : null;
+      const currentUrl = tab?.url || changeInfo.url || null;
+      await chrome.runtime.sendMessage({
+        type: "session-meta",
+        target: "offscreen",
+        tabId,
+        tabTitle: typeof current === "string" ? current.slice(0, 500) : null,
+        pageUrl: typeof currentUrl === "string" ? currentUrl.slice(0, 2048) : null,
+      });
+    } catch (e) {
+      // Best-effort: history keeps the original title when this fails.
+    }
+  }
   if (changeInfo.status === "complete" && recordingTabs.has(tabId)) {
     let alive = false;
     try {
@@ -494,7 +528,7 @@ async function allowedSiteUrls() {
   return sites;
 }
 
-async function fetchForOverlay(url, headers) {
+async function fetchForOverlay(url, headers, { method = "GET", body } = {}) {
   const prefixes = await allowedApiPrefixes();
   if (
     typeof url !== "string" ||
@@ -502,11 +536,19 @@ async function fetchForOverlay(url, headers) {
   ) {
     return { status: 0, ok: false, body: null, reason: "blocked_url" };
   }
+  const upper = String(method || "GET").toUpperCase();
+  if (!["GET", "POST", "DELETE"].includes(upper)) {
+    return { status: 0, ok: false, body: null, reason: "blocked_method" };
+  }
   try {
-    const res = await fetch(url, { headers: headers || {} });
-    let body = null;
-    try { body = await res.json(); } catch (e) { /* non-JSON */ }
-    return { status: res.status, ok: res.ok, body };
+    const init = { method: upper, headers: headers || {} };
+    if (body != null && (upper === "POST" || upper === "DELETE")) {
+      init.body = typeof body === "string" ? body : JSON.stringify(body);
+    }
+    const res = await fetch(url, init);
+    let parsed = null;
+    try { parsed = await res.json(); } catch (e) { /* non-JSON */ }
+    return { status: res.status, ok: res.ok, body: parsed };
   } catch (e) {
     return { status: 0, ok: false, body: null, reason: "backend_unreachable" };
   }
@@ -514,7 +556,7 @@ async function fetchForOverlay(url, headers) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.type === "sonaris-overlay-data") {
-    fetchForOverlay(message.url, message.headers).then(
+    fetchForOverlay(message.url, message.headers, { method: message.method, body: message.body }).then(
       (result) => { try { sendResponse?.({ ok: true, ...result }); } catch (e) {} },
       () => { try { sendResponse?.({ ok: false, status: 0, body: null }); } catch (e) {} },
     );
