@@ -30,7 +30,7 @@
   // loadRemoteConfig below become no-ops so a stale storage cache can't
   // point the overlay at the hosted backend mid-dev. Flip back to false
   // before publishing, together with the module flag.
-  NS.sonarisConfig.DEV_FORCE_LOCAL_BACKEND = true;
+  NS.sonarisConfig.DEV_FORCE_LOCAL_BACKEND = false;
 
   NS.sonarisConfig.quotaUrl = function () {
     return `${NS.sonarisConfig.BACKEND_BASE_URL.replace(/\/$/, "")}/api/v1/me/quota`;
