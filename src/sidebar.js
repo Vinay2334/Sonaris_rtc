@@ -182,7 +182,11 @@
       if (opts.body != null) headers["Content-Type"] = "application/json";
       const res = await workerFetch(path, { ...opts, headers });
       if (res.status === 401) throw new Error("Session expired. Sign in again.");
-      if (!res.ok) throw new Error(res.body?.detail || `Request failed (${res.status})`);
+      if (!res.ok) {
+        const err = new Error(res.body?.detail || `Request failed (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
       return res.body;
     }
 
@@ -228,11 +232,22 @@
           b.textContent = "Summary";
           badges.appendChild(b);
         }
-        for (const lang of row.translated_langs || []) {
+        // Cap the language tags: with many translations the row would
+        // overflow, so only the first two show plus a +N overflow badge
+        // carrying the rest in its tooltip.
+        const langs = row.translated_langs || [];
+        for (const lang of langs.slice(0, 2)) {
           const b = document.createElement("span");
           b.className = "sb-badge";
           b.textContent = String(lang).toUpperCase();
           badges.appendChild(b);
+        }
+        if (langs.length > 2) {
+          const more = document.createElement("span");
+          more.className = "sb-badge";
+          more.textContent = `+${langs.length - 2}`;
+          more.title = langs.slice(2).map((l) => String(l).toUpperCase()).join(", ");
+          badges.appendChild(more);
         }
         item.appendChild(badges);
         // Per-row delete so a session can be removed without opening it.
@@ -364,6 +379,32 @@
       if (downloadBtn) downloadBtn.disabled = !current;
     }
 
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    // A duplicate click after Back → reopen gets HTTP 409 while the
+    // first request is still working server-side. Poll the saved
+    // session until that first result lands instead of stacking
+    // another paid AI call.
+    async function waitForSessionResult(id, isReady, workingLabel) {
+      for (let i = 0; i < 15; i++) {
+        await sleep(2000);
+        let fresh = null;
+        try {
+          fresh = await api(sonarisConfig.historyUrl(id));
+        } catch (e) {
+          return false;
+        }
+        if (!fresh) return false;
+        current = fresh;
+        render();
+        if (isReady(fresh)) return true;
+      }
+      setStatus(`${workingLabel} is still working — reopen this session in a bit.`);
+      return false;
+    }
+
     async function load(id) {
       if (!id) {
         setStatus("Choose a session from History.");
@@ -393,7 +434,18 @@
           const data = await api(`${sonarisConfig.historyUrl(current.id)}/summarize`, { method: "POST", body: {} });
           current.summary = data.summary;
           setStatus("");
-        } catch (e) { setStatus(e?.message || "Summary failed."); }
+        } catch (e) {
+          if (e && e.status === 409) {
+            // An earlier click (e.g. from before navigating away) is
+            // still generating on the server: wait for its saved result.
+            setStatus("Summarizing… (already in progress)");
+            if (await waitForSessionResult(current.id, (s) => !!s.summary, "Summary")) {
+              setStatus("");
+            }
+          } else {
+            setStatus(e?.message || "Summary failed.");
+          }
+        }
         busy = null;
         render();
       });
@@ -416,7 +468,21 @@
           current.translations = { ...(current.translations || {}), [code]: data.translated_text };
           showTranslated = true;
           setStatus("");
-        } catch (e) { setStatus(e?.message || "Translation failed."); }
+        } catch (e) {
+          if (e && e.status === 409) {
+            // An earlier request for this language is still translating
+            // on the server: wait for its saved result.
+            setStatus("Translating… (already in progress)");
+            const pendingLang = code;
+            if (await waitForSessionResult(current.id, (s) => !!s.translations?.[pendingLang], "Translation")) {
+              showTranslated = true;
+              translatedLang = pendingLang;
+              setStatus("");
+            }
+          } else {
+            setStatus(e?.message || "Translation failed.");
+          }
+        }
         busy = null;
         render();
       });

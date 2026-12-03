@@ -782,7 +782,7 @@
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       .hm-row-meta { font-size: 11px; color: rgba(255,255,255,0.6); }
-      .hm-badges { display: flex; gap: 4px; flex-shrink: 0; }
+      .hm-badges { display: flex; gap: 4px; flex-shrink: 0; overflow: hidden; }
       .history-status { font-size: 12px; color: rgba(255,255,255,0.6); min-height: 16px; }
 
       @keyframes sonaris-pulse {

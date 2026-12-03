@@ -354,6 +354,7 @@ body {
   display: flex;
   gap: 4px;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .sb-badge {

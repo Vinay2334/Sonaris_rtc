@@ -118,7 +118,16 @@
           item.appendChild(main);
           const badges = ui.el("span", "hm-badges");
           if (row.has_summary) badges.appendChild(ui.badge("Summary"));
-          for (const lang of row.translated_langs || []) badges.appendChild(ui.badge(String(lang).toUpperCase()));
+          // Cap the language tags like the sidebar list: with many
+          // translations the row would overflow, so only the first two
+          // show plus a +N overflow badge carrying the rest in its tooltip.
+          const langs = row.translated_langs || [];
+          for (const lang of langs.slice(0, 2)) badges.appendChild(ui.badge(String(lang).toUpperCase()));
+          if (langs.length > 2) {
+            const more = ui.badge(`+${langs.length - 2}`);
+            more.title = langs.slice(2).map((l) => String(l).toUpperCase()).join(", ");
+            badges.appendChild(more);
+          }
           item.appendChild(badges);
           item.addEventListener("click", () => {
             setOpen(false);

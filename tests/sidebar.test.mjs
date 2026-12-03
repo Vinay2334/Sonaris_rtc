@@ -191,3 +191,20 @@ test("build copies the sidebar page verbatim like the sign-in page", () => {
     assert.ok(src.includes(file), `vite.config.mjs must copy ${file} into dist/`);
   }
 });
+
+test("duplicate AI clicks wait for the in-flight result instead of restacking", () => {
+  const js = read("../src/sidebar.js");
+  assert.ok(
+    js.includes("err.status = res.status"),
+    "api() must surface the HTTP status so callers can spot a 409",
+  );
+  assert.ok(js.includes("e.status === 409"), "summarize/translate must handle 409 in-progress");
+  assert.ok(
+    js.includes("waitForSessionResult"),
+    "a 409 must poll the saved session until the first call's result lands",
+  );
+  assert.ok(
+    js.includes("already in progress"),
+    "the status line must tell the user a request is already running",
+  );
+});
