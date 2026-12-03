@@ -66,7 +66,6 @@
     const summaryBody = $("sb-summary-body");
     const transcriptEl = $("sb-transcript");
     const summarizeBtn = $("sb-summarize");
-    const translateSelect = $("sb-translate-select");
     const downloadBtn = $("sb-download");
     const deleteBtn = $("sb-delete");
     const backBtn = $("sb-back");
@@ -85,14 +84,15 @@
     const languages = (sonarisConfig && sonarisConfig.LANGUAGES) ||
       (NS.constants && NS.constants.LANGUAGES) || [["es", "Spanish"]];
 
-    if (translateSelect && !translateSelect.children.length) {
-      for (const [code, name] of languages) {
-        const opt = document.createElement("option");
-        opt.value = code;
-        opt.textContent = `${code.toUpperCase()} — ${name}`;
-        translateSelect.appendChild(opt);
-      }
-      translateSelect.value = "es";
+    // Translate picker: the same custom dropdown as the subtitle
+    // overlay's language menu (colorful badge + name per language),
+    // driving the translate flow below through onChange. Only the badge
+    // is colorful — the option rows keep the panel surface.
+    let translateDd = null;
+    const translateHolder = $("sb-translate-dd");
+    if (translateHolder && NS.makeDropdown) {
+      translateDd = NS.makeDropdown(languages, "es", "", (code) => { void translateTo(code); });
+      translateHolder.appendChild(translateDd.el);
     }
 
     function isBusyMessage(msg) {
@@ -365,7 +365,7 @@
           viewSwitch.hidden = true;
         }
       }
-      if (translateSelect && translatedLang) translateSelect.value = translatedLang;
+      if (translatedLang) translateDd?.setValue(translatedLang);
       if (transcriptEl) {
         const isTranslating = busy === "translate";
         transcriptEl.classList.toggle("is-loading", isTranslating);
@@ -414,7 +414,7 @@
       try {
         current = await api(sonarisConfig.historyUrl(id));
         showTranslated = false;
-        translatedLang = Object.keys(current.translations || {})[0] || translateSelect?.value || "es";
+        translatedLang = Object.keys(current.translations || {})[0] || translateDd?.getValue() || "es";
         setStatus("");
         render();
       } catch (e) {
@@ -451,42 +451,47 @@
       });
     }
 
-    if (translateSelect) {
-      translateSelect.addEventListener("change", async () => {
-        if (!current || busy) return;
-        const code = translateSelect.value;
-        translatedLang = code;
-        if (current.translations?.[code]) { showTranslated = true; render(); return; }
-        busy = "translate";
-        render();
-        setStatus("Translating…");
-        try {
-          const data = await api(
-            `${sonarisConfig.historyUrl(current.id)}/translate`,
-            { method: "POST", body: { target_lang: code } },
-          );
-          current.translations = { ...(current.translations || {}), [code]: data.translated_text };
-          showTranslated = true;
-          setStatus("");
-        } catch (e) {
-          if (e && e.status === 409) {
-            // An earlier request for this language is still translating
-            // on the server: wait for its saved result.
-            setStatus("Translating… (already in progress)");
-            const pendingLang = code;
-            if (await waitForSessionResult(current.id, (s) => !!s.translations?.[pendingLang], "Translation")) {
-              showTranslated = true;
-              translatedLang = pendingLang;
-              setStatus("");
-            }
-          } else {
-            setStatus(e?.message || "Translation failed.");
+    async function translateTo(code) {
+      if (!current || busy) return;
+      translatedLang = code;
+      if (current.translations?.[code]) { showTranslated = true; render(); return; }
+      busy = "translate";
+      render();
+      setStatus("Translating…");
+      try {
+        const data = await api(
+          `${sonarisConfig.historyUrl(current.id)}/translate`,
+          { method: "POST", body: { target_lang: code } },
+        );
+        current.translations = { ...(current.translations || {}), [code]: data.translated_text };
+        showTranslated = true;
+        setStatus("");
+      } catch (e) {
+        if (e && e.status === 409) {
+          // An earlier request for this language is still translating
+          // on the server: wait for its saved result.
+          setStatus("Translating… (already in progress)");
+          const pendingLang = code;
+          if (await waitForSessionResult(current.id, (s) => !!s.translations?.[pendingLang], "Translation")) {
+            showTranslated = true;
+            translatedLang = pendingLang;
+            setStatus("");
           }
+        } else {
+          setStatus(e?.message || "Translation failed.");
         }
-        busy = null;
-        render();
-      });
+      }
+      busy = null;
+      render();
     }
+
+    // Clicking outside the open language menu closes it (the overlay
+    // relies on its own window/shadow closers for this).
+    document.addEventListener("pointerdown", (e) => {
+      if (!translateDd) return;
+      if (translateDd.el.contains(e.target)) return;
+      translateDd.close();
+    });
 
     if (downloadBtn) {
       downloadBtn.addEventListener("click", () => {

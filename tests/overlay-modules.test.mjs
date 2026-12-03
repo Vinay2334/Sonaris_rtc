@@ -52,7 +52,7 @@ test("split modules register the full overlay surface in load order", () => {
     "sendPauseState", "updateStatusUI", "clearWatchdog", "armWatchdog",
     "handleConnectionStatus", "requestRetry", "setPaused", "revealForRecording",
     "createStyles", "createStatusBar", "createMinimalBar", "setMinimalView",
-    "toggleMinimalView", "makeDropdown", "closeAndTeardown",
+    "toggleMinimalView", "makeDropdown", "langBadgeColor", "closeAndTeardown",
     "ensureOverlay", "scrollToBottom", "trimLines", "show",
     "createUserMenu", "createSignInGate",
     "createHistoryMenu", "toggleHistoryMenu", "openHistoryDetail",
@@ -61,6 +61,13 @@ test("split modules register the full overlay surface in load order", () => {
   }
   assert.equal(NS.constants.MAX_LINES, 2);
   assert.ok(NS.constants.CONNECT_WATCHDOG_MS > 0);
+  assert.match(NS.langBadgeColor("en"), /^#[0-9a-f]{6}$/);
+  const swatches = new Set(["en", "es", "fr", "de", "hi"].map((c) => NS.langBadgeColor(c)));
+  assert.equal(swatches.size, 5, "common languages must each get a distinct badge color");
+  assert.ok(
+    Object.values(NS.constants.LANG_COLORS).includes(NS.langBadgeColor("xx")),
+    "unknown codes must fall back to a palette swatch",
+  );
   assert.equal(NS.state.visible, false);
   assert.equal(NS.state.buffering, true);
 });

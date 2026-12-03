@@ -1,7 +1,9 @@
 // Custom dropdown used by the subtitle top bar (classic script: no imports/exports; shares window.SonarisOverlay).
+// Also reused by the history sidebar's translate picker: S is optional
+// there (no overlay host/shadow), so every S access stays null-safe.
 (function () {
   const NS = (window.SonarisOverlay = window.SonarisOverlay || {});
-  const S = NS.state;
+  const S = NS.state || {};
   const C = NS.constants;
   NS.makeDropdown = function(options, defaultCode, labelText, onChange, showBadge = true) {
     let selectedCode = defaultCode;
@@ -41,10 +43,18 @@
 
     const optionEls = new Map();
 
+    // Language codes render as colorful pills: one stable color per
+    // language (see NS.langBadgeColor), white text on top.
+    function badgeFor(code) {
+      const color = NS.langBadgeColor ? NS.langBadgeColor(code) : null;
+      const style = color ? ` style="background:${color};color:#fff"` : "";
+      return `<span class="dd-badge"${style}>${code}</span>`;
+    }
+
     function updateTriggerUI() {
       const entry = options.find(([c]) => c === selectedCode) || options[0];
       triggerText.innerHTML = showBadge
-        ? `<span class="dd-badge">${entry[0]}</span><span>${entry[1]}</span>`
+        ? `${badgeFor(entry[0])}<span>${entry[1]}</span>`
         : `<span>${entry[1]}</span>`;
       optionEls.forEach((el, code) => {
         el.classList.toggle("is-selected", code === selectedCode);
@@ -90,7 +100,7 @@
       opt.setAttribute("role", "option");
       opt.innerHTML = `
         <span class="dd-option-left">
-          ${showBadge ? `<span class="dd-badge">${code}</span>` : ""}
+          ${showBadge ? badgeFor(code) : ""}
           <span>${name}</span>
         </span>
         <svg class="dd-check" viewBox="0 0 20 20" fill="currentColor">
@@ -107,7 +117,7 @@
 
     trigger.addEventListener("click", (e) => {
       e.stopPropagation();
-      S.shadow?.querySelectorAll(".dd-field.is-open").forEach((el) => {
+      S.shadow?.querySelectorAll(".dd-field.is-open")?.forEach((el) => {
         if (el !== field) el.dispatchEvent(new CustomEvent("close-dd"));
       });
       isOpen ? closeMenu() : openMenu();
@@ -130,6 +140,16 @@
 
     field.addEventListener("close-dd", closeMenu);
 
+    // Programmatic sync (no onChange fired): lets an owner that keeps
+    // its own selection state — e.g. the sidebar detail view — push a
+    // value chosen elsewhere back into the trigger UI.
+    function setValue(code) {
+      if (!options.some(([c]) => c === code)) return;
+      selectedCode = code;
+      updateTriggerUI();
+      closeMenu();
+    }
+
     updateTriggerUI();
     field.appendChild(label);
     field.appendChild(trigger);
@@ -138,6 +158,7 @@
     return {
       el: field,
       getValue: () => selectedCode,
+      setValue,
       close: closeMenu,
     };
   }

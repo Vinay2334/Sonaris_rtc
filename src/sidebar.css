@@ -139,14 +139,160 @@ body {
   border-color: rgba(99, 102, 241, 0.5);
 }
 
-.sb-select {
-  background: #202028;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+/* Translate picker: the same custom dropdown as the subtitle overlay's
+   language menu (see caption-overlay/styles/overlay.css.js), scoped to
+   the sidebar holder. Only the code badge is colorful — the trigger and
+   option rows keep the panel surface. */
+.sb-translate-dd {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-translate-dd .dd-field {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+}
+
+.sb-translate-dd .dd-label:empty {
+  display: none;
+}
+
+.sb-translate-dd .dd-trigger {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sb-translate-dd .dd-trigger:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.sb-translate-dd .dd-trigger:focus-visible,
+.sb-translate-dd .dd-field.is-open .dd-trigger {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(99, 102, 241, 0.75);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+}
+
+.sb-translate-dd .dd-trigger-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-translate-dd .dd-badge {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sb-translate-dd .dd-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.6);
+  transition: transform 0.2s ease;
+}
+
+.sb-translate-dd .dd-field.is-open .dd-chevron {
+  transform: rotate(180deg);
+}
+
+.sb-translate-dd .dd-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max(100%, 190px);
+  max-width: calc(100vw - 24px);
+  max-height: 220px;
+  overflow-y: auto;
+  background: rgba(24, 24, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  z-index: 100;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(0.97);
+  transform-origin: top left;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    visibility 0.16s;
+}
+
+.sb-translate-dd .dd-field.is-open .dd-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+
+.sb-translate-dd .dd-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
   border-radius: 6px;
   font-size: 12px;
-  padding: 3px 6px;
-  max-width: 130px;
+  color: rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.sb-translate-dd .dd-option:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.sb-translate-dd .dd-option.is-selected {
+  background: rgba(99, 102, 241, 0.22);
+  color: #fff;
+  font-weight: 500;
+}
+
+.sb-translate-dd .dd-option-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sb-translate-dd .dd-check {
+  width: 14px;
+  height: 14px;
+  color: #818cf8;
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.sb-translate-dd .dd-option.is-selected .dd-check {
+  opacity: 1;
 }
 
 .sb-view-switch {

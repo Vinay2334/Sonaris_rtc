@@ -111,11 +111,19 @@ test("sidebar lists sessions and renders one with all options at top", () => {
   const html = read("../src/sidebar.html");
   for (const id of [
     "sb-list", "sb-listbar", "sb-refresh", "sb-detail", "sb-back",
-    "sb-close", "sidebar-actions", "sb-summarize", "sb-translate-select",
+    "sb-close", "sidebar-actions", "sb-summarize", "sb-translate-dd",
     "sb-download", "sb-delete", "sb-view-switch", "sb-transcript",
   ]) {
     assert.ok(html.includes(id), `sidebar.html must contain #${id}`);
   }
+  assert.ok(
+    !html.includes("sb-translate-select"),
+    "the native translate select must be gone in favor of the overlay dropdown",
+  );
+  assert.ok(
+    html.includes("caption-overlay/components/dropdown.js"),
+    "sidebar.html must load the shared dropdown component",
+  );
   const css = read("../src/sidebar.css");
   assert.ok(css.includes("position: sticky"), "history options must stick to the top of the sidebar");
   assert.ok(css.includes(".sb-row"), "the sidebar must style the session list");
@@ -162,6 +170,29 @@ test("detail view links the source page in a new tab", () => {
   assert.ok(
     css.includes(".sb-source-link[hidden]"),
     "the link must hide when there is no usable page_url",
+  );
+});
+
+test("translate picker reuses the overlay language dropdown", () => {
+  const js = read("../src/sidebar.js");
+  assert.ok(
+    js.includes("NS.makeDropdown"),
+    "sidebar must build the translate picker from the shared dropdown",
+  );
+  assert.ok(
+    js.includes("setValue"),
+    "sidebar must sync the picker when the detail view renders",
+  );
+  assert.ok(
+    !js.includes("sb-translate-select"),
+    "sidebar must not reference the removed native select",
+  );
+  const css = read("../src/sidebar.css");
+  assert.ok(css.includes(".sb-translate-dd .dd-menu"), "sidebar must style the dropdown menu");
+  assert.ok(css.includes(".sb-translate-dd .dd-badge"), "sidebar must style the code badges");
+  assert.ok(
+    !css.includes(".sb-select"),
+    "native select styles must be gone with the select",
   );
 });
 
