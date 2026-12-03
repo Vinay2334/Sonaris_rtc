@@ -54,8 +54,7 @@ test("split modules register the full overlay surface in load order", () => {
     "createStyles", "createStatusBar", "makeDropdown", "closeAndTeardown",
     "ensureOverlay", "scrollToBottom", "trimLines", "show",
     "createUserMenu", "createSignInGate",
-    "createHistoryMenu", "toggleHistoryMenu",
-    "createHistoryDetail", "openHistoryDetail", "closeHistoryDetail",
+    "createHistoryMenu", "toggleHistoryMenu", "openHistoryDetail",
   ]) {
     assert.equal(typeof NS[fn], "function", `${fn} must be registered`);
   }

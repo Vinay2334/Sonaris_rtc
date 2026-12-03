@@ -45,8 +45,6 @@
       S.historyBtn = null;
       S.historyMenu?.destroy();
       S.historyMenu = null;
-      S.historyDetail = null;
-      S.view = "live";
       S.statusBar = null;
       S.playBtn = null;
       S.retryBtn = null;
@@ -109,8 +107,6 @@
     S.body = null;
     S.historyBtn = null;
     S.historyMenu = null;
-    S.historyDetail = null;
-    S.view = "live";
     S.statusBar = null;
     S.playBtn = null;
     S.retryBtn = null;
@@ -162,8 +158,9 @@
     // even when the user never touches the dropdowns.
     NS.sendConfig();
 
-    // History (clock) immediately left of the hamburger menu. Like the
-    // hamburger, it opens a popup menu — it never populates the overlay.
+    // History (clock) immediately left of the user menu. It only opens
+    // the session list popup — a row click opens that session in the
+    // sidebar (chrome.sidePanel), never in the overlay.
     S.historyBtn = document.createElement("button");
     S.historyBtn.type = "button";
     S.historyBtn.className = "sonaris-history-btn";
@@ -264,13 +261,6 @@
     S.body = document.createElement("div");
     S.body.className = "sonaris-body";
     S.container.appendChild(S.body);
-
-    // Sidebar detail view for one history session (everything about it
-    // in one clean column). Hidden until a menu row opens it.
-    if (NS.createHistoryDetail) {
-      S.historyDetail = NS.createHistoryDetail();
-      S.container.appendChild(S.historyDetail.el);
-    }
 
     NS.createStatusBar();
 

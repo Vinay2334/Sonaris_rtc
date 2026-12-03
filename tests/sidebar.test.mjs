@@ -1,0 +1,168 @@
+// Transcript history detail lives only in chrome.sidePanel: the subtitle
+// overlay keeps its clock button and session-list menu, but never renders
+// a session itself — a menu row click opens that session in the sidebar,
+// which owns the list and the detail view with every option pinned to its
+// sticky top bar.
+// Plain node (node --test tests/); no chrome.* or DOM needed.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+// In-overlay detail surface: class names, state fields, and namespace
+// functions for rendering a session inside the subtitle window. The clock
+// button, the list menu, the backend historyUrl helper, and the recording
+// metadata comments stay — only in-overlay rendering must be gone.
+const OVERLAY_DETAIL_MARKERS = [
+  "history-detail",
+  "historyDetail",
+  "createHistoryDetail",
+  "openHistoryDetailInOverlay",
+  "closeHistoryDetail",
+];
+
+test("manifest enables the sidebar with history as its default page", () => {
+  const manifest = JSON.parse(read("../manifest.json"));
+  assert.ok(
+    (manifest.permissions || []).includes("sidePanel"),
+    "sidePanel permission is required to render history in the sidebar",
+  );
+  assert.ok(
+    (manifest.permissions || []).includes("contextMenus"),
+    "contextMenus permission is required for the guaranteed sidebar opener",
+  );
+  assert.equal(
+    manifest.side_panel?.default_path,
+    "sidebar.html",
+    "side_panel.default_path must point at the history sidebar",
+  );
+});
+
+test("subtitle overlay keeps the clock menu but never renders history", () => {
+  assert.ok(
+    existsSync(new URL("../src/caption-overlay/components/history.js", import.meta.url)),
+    "the overlay history menu module must exist",
+  );
+  const historySrc = read("../src/caption-overlay/components/history.js");
+  for (const fn of ["createHistoryMenu", "toggleHistoryMenu", "openHistoryDetail"]) {
+    assert.ok(historySrc.includes(fn), `history.js must define ${fn}`);
+  }
+  assert.ok(
+    historySrc.includes("sonaris-open-history"),
+    "a menu row click must ask the worker to open the sidebar",
+  );
+  assert.ok(
+    historySrc.includes("supabaseAuth?.load"),
+    "menu fetches must re-read storage when the in-memory token lags it",
+  );
+  for (const file of [
+    "../src/caption-overlay/components/subtitle-panel.js",
+    "../src/caption-overlay/lib/state.js",
+    "../src/caption-overlay/lib/session.js",
+    "../src/caption-overlay/styles/overlay.css.js",
+    "../src/content-script.js",
+    "../src/caption-overlay/components/history.js",
+  ]) {
+    const src = read(file);
+    for (const marker of OVERLAY_DETAIL_MARKERS) {
+      assert.ok(
+        !src.includes(marker),
+        `${file} must not render history detail in the overlay (${marker})`,
+      );
+    }
+  }
+});
+
+test("service worker opens history sessions in chrome.sidePanel", () => {
+  const src = read("../src/service-worker.js");
+  assert.ok(
+    src.includes("components/history.js"),
+    "executeScript must inject the history menu module into tabs",
+  );
+  assert.ok(src.includes("sonaris-open-history"), "worker must handle the history open request");
+  assert.ok(src.includes("sidebar.html?sessionId="), "worker must point the panel at the requested session");
+  assert.ok(src.includes("sidePanel"), "worker must use chrome.sidePanel");
+  // open() is gesture-gated: inside openHistoryInSidePanel it must stay
+  // the first awaited sidePanel call so any activation behind the request
+  // is still valid when it runs — awaiting setOptions first pushes the
+  // open past it. (The close path may await setOptions: disabling is not
+  // gesture-gated.)
+  const openFn = src.slice(src.indexOf("async function openHistoryInSidePanel"));
+  const openBody = openFn.slice(0, openFn.indexOf("\n}") + 1);
+  assert.ok(openBody.includes("await chrome.sidePanel.open"), "open() must be the awaited gesture-gated call");
+  assert.ok(!openBody.includes("await chrome.sidePanel.setOptions"), "setOptions must not be awaited before open()");
+  // runtime.sendMessage does not always carry the click's gesture, so a
+  // context-menu click (which does) must exist as the guaranteed opener.
+  assert.ok(src.includes('"sonaris-history"'), "worker must register the Sonaris history context-menu entry");
+  assert.ok(src.includes("contextMenus?.onClicked"), "context-menu clicks must open the history sidebar");
+  assert.ok(src.includes("sonarisSidePanelTabId"), "worker must remember the tab for the sidebar Close button");
+  assert.ok(src.includes("sonaris-close-history"), "worker must handle the sidebar Close request");
+  assert.ok(
+    src.includes("enabled: false"),
+    "worker Close must disable the tab's panel to dismiss it",
+  );
+});
+
+test("sidebar lists sessions and renders one with all options at top", () => {
+  for (const file of ["../src/sidebar.html", "../src/sidebar.js", "../src/sidebar.css"]) {
+    assert.ok(existsSync(new URL(file, import.meta.url)), `${file} must exist`);
+  }
+  const html = read("../src/sidebar.html");
+  for (const id of [
+    "sb-list", "sb-listbar", "sb-refresh", "sb-detail", "sb-back",
+    "sb-close", "sidebar-actions", "sb-summarize", "sb-translate-select",
+    "sb-download", "sb-delete", "sb-view-switch", "sb-transcript",
+  ]) {
+    assert.ok(html.includes(id), `sidebar.html must contain #${id}`);
+  }
+  const css = read("../src/sidebar.css");
+  assert.ok(css.includes("position: sticky"), "history options must stick to the top of the sidebar");
+  assert.ok(css.includes(".sb-row"), "the sidebar must style the session list");
+  const js = read("../src/sidebar.js");
+  assert.ok(js.includes("loadList"), "the sidebar must load the session list without ?sessionId=");
+  assert.ok(js.includes("sb-row-delete"), "list rows must have their own delete button");
+  assert.ok(js.includes("stopPropagation"), "row delete must not trigger the row open");
+  assert.ok(
+    js.includes("supabaseAuth?.load"),
+    "the sidebar must load the persisted Supabase session before reading the token",
+  );
+  assert.ok(js.includes("sb-close"), "the sidebar must wire the Close button");
+  assert.ok(
+    js.includes("sonaris-close-history"),
+    "Close must ask the worker to dismiss the panel (sidePanel has no close())",
+  );
+  assert.ok(
+    !js.includes("chrome.sidePanel"),
+    "the sidebar itself must never touch sidePanel (disable only works from the worker)",
+  );
+  assert.ok(js.includes("sidebar.html?sessionId="), "list rows must open the detail view in the sidebar");
+  assert.ok(js.includes("sb-back"), "the detail view must navigate back to the session list");
+});
+
+test("history UI keeps the black theme with subtle hover and gradient accents", () => {
+  const sidebar = read("../src/sidebar.css");
+  for (const snippet of [
+    ".sb-close:hover", // red close hover
+    ".sb-btn--danger:hover", // red delete hover
+    ".sb-btn.sb-row-delete:hover", // red per-row delete hover
+    "239, 68, 68", // danger red, never a flat bright fill
+    ".sb-btn--ai", // quiet violet gradient on the AI action
+    ".sb-summary .sb-section-title", // gradient AI summary heading
+    ".sb-row:hover",
+    "linear-gradient",
+  ]) {
+    assert.ok(sidebar.includes(snippet), `sidebar.css must contain ${snippet}`);
+  }
+  const overlay = read("../src/caption-overlay/styles/overlay.css.js");
+  for (const snippet of [".hm-row:hover", "linear-gradient"]) {
+    assert.ok(overlay.includes(snippet), `overlay history menu must contain ${snippet}`);
+  }
+});
+
+test("build copies the sidebar page verbatim like the sign-in page", () => {
+  const src = read("../vite.config.mjs");
+  for (const file of ["sidebar.html", "sidebar.js", "sidebar.css"]) {
+    assert.ok(src.includes(file), `vite.config.mjs must copy ${file} into dist/`);
+  }
+});

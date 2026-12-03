@@ -56,6 +56,12 @@ function copyExtensionAssets() {
       for (const file of ["signin.html", "signin.js", "signin.css"]) {
         copyFileSync(resolve(srcDir, file), resolve(outDir, file));
       }
+      // History sidebar (chrome.sidePanel): one session per panel with the
+      // actions pinned to a sticky top bar. Same verbatim copy treatment
+      // as the sign-in page — classic scripts, no bundling.
+      for (const file of ["sidebar.html", "sidebar.js", "sidebar.css"]) {
+        copyFileSync(resolve(srcDir, file), resolve(outDir, file));
+      }
       const iconsDir = resolve(projectRoot, "icons");
       if (existsSync(iconsDir)) {
         cpSync(iconsDir, resolve(outDir, "icons"), { recursive: true });

@@ -108,31 +108,39 @@
     S.statusBar.appendChild(statusWrap);
 
     // Brand logo, bottom-right of the subtitle window. Links out to the
-    // Sonaris site in a new tab.
-    const brandLink = document.createElement("a");
-    brandLink.className = "sonaris-brand";
-    brandLink.href = "https://sonaris.cc";
-    brandLink.target = "_blank";
-    brandLink.rel = "noopener noreferrer";
-    brandLink.title = "Sonaris";
-    brandLink.setAttribute("aria-label", "Open Sonaris website");
-    const brandImg = document.createElement("img");
-    brandImg.alt = "Sonaris";
-    brandImg.draggable = false;
+    // Sonaris site in a new tab. The image must always resolve through
+    // chrome.runtime.getURL (an absolute chrome-extension:// URL covered by
+    // web_accessible_resources): a bare relative src would resolve against
+    // the page origin and fail, so the logo is omitted when no extension
+    // URL can be built.
+    let brandUrl = null;
     try {
-      brandImg.src =
+      brandUrl =
         (typeof chrome !== "undefined" &&
           chrome?.runtime?.getURL?.("icons/logo-overlay.png")) ||
-        "icons/logo-overlay.png";
+        null;
     } catch (e) {
-      brandImg.src = "icons/logo-overlay.png";
+      brandUrl = null;
     }
-    brandLink.appendChild(brandImg);
-    brandLink.addEventListener("click", (e) => {
-      e.stopPropagation();
-    });
-    S.statusBar.appendChild(brandLink);
-    S.brandLink = brandLink;
+    if (brandUrl) {
+      const brandLink = document.createElement("a");
+      brandLink.className = "sonaris-brand";
+      brandLink.href = "https://sonaris.cc";
+      brandLink.target = "_blank";
+      brandLink.rel = "noopener noreferrer";
+      brandLink.title = "Sonaris";
+      brandLink.setAttribute("aria-label", "Open Sonaris website");
+      const brandImg = document.createElement("img");
+      brandImg.alt = "Sonaris";
+      brandImg.draggable = false;
+      brandImg.src = brandUrl;
+      brandLink.appendChild(brandImg);
+      brandLink.addEventListener("click", (e) => {
+        e.stopPropagation();
+      });
+      S.statusBar.appendChild(brandLink);
+      S.brandLink = brandLink;
+    }
 
     S.container.appendChild(S.statusBar);
     NS.updateStatusUI();

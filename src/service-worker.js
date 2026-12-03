@@ -477,6 +477,69 @@ async function openSigninPage(tabId) {
   }
 }
 
+// History detail lives in chrome.sidePanel (sidebar.html), which owns
+// the full session view (summary / translate / .txt / delete). A click on
+// a history row in the tab overlay asks for it here; the worker points
+// this tab's panel at that session and opens it.
+async function openHistoryInSidePanel(sessionId, tabId) {
+  // Null sessionId opens the sidebar's session list (context-menu path).
+  const path = sessionId
+    ? `sidebar.html?sessionId=${encodeURIComponent(sessionId)}`
+    : "sidebar.html";
+  // Fire setOptions WITHOUT awaiting it: calls from one context are
+  // dispatched in order, so the panel still points at the session before
+  // the open below lands — while open() stays the first awaited call.
+  // open() is gesture-gated (it rejects outside a user gesture), so any
+  // user activation behind this request must still be valid when it runs;
+  // awaiting setOptions first can only push the open further from it.
+  const setPromise = chrome.sidePanel?.setOptions
+    ? chrome.sidePanel.setOptions(
+      tabId != null ? { tabId, path, enabled: true } : { path, enabled: true },
+    )
+    : Promise.resolve(false);
+  setPromise.catch(() => {});
+  try {
+    if (tabId == null || !chrome.sidePanel?.open) return false;
+    await chrome.sidePanel.open({ tabId });
+    // Remember the tab for the sidebar's own Close button (sidePanel
+    // has no close(), so it disables this tab's panel to dismiss it).
+    try {
+      await chrome.storage?.local?.set?.({ sonarisSidePanelTabId: tabId });
+    } catch (e) { /* Close falls back to the active tab */ }
+    return true;
+  } catch (e) {
+    console.warn("open-history failed:", e?.message || e);
+    return false;
+  }
+}
+
+// The overlay menu row reaches here through runtime.sendMessage, which
+// does not always carry the click's user gesture — and open() above then
+// rejects. A context-menu click DOES carry one, so this entry is the
+// guaranteed opener for the history sidebar (session list; rows inside
+// the panel then navigate to each session).
+try {
+  chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
+    if (info?.menuItemId === "sonaris-history") {
+      await openHistoryInSidePanel(null, tab?.id);
+    }
+  });
+  chrome.runtime?.onInstalled?.addListener?.(() => {
+    try {
+      chrome.contextMenus?.create?.({
+        id: "sonaris-history",
+        title: "Sonaris history",
+        contexts: ["page"],
+      });
+    } catch (e) {
+      // Already registered (install/update re-run): keep the existing one.
+    }
+  });
+} catch (e) {
+  // contextMenus unavailable (old Chrome, restricted context): the
+  // overlay menu path above stays the only opener.
+}
+
 // Overlay backend reads (quota display, plan catalog). Content-script
 // fetches run under the page's origin, so on public sites Private/Local
 // Network Access blocks loopback outright (the page gets a CORS error for
@@ -630,6 +693,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const tabId = message.tabId ?? sender?.tab?.id;
       await handleSessionExpired(tabId);
       sendResponse?.({ ok: true, handled: true });
+      return;
+    }
+    if (message.type === "sonaris-open-history") {
+      // History row clicked in the tab overlay: render that session in
+      // chrome.sidePanel instead of inside the subtitle window.
+      const tabId = message.tabId ?? sender?.tab?.id;
+      const opened = await openHistoryInSidePanel(message.sessionId, tabId);
+      sendResponse?.({ ok: opened, handled: opened });
+      return;
+    }
+    if (message.type === "sonaris-close-history") {
+      // The sidebar's Close button: the panel has no close(), so disable
+      // this tab's panel to dismiss it (a live panel closes on disable).
+      // The tab was stored when the panel was opened for it; without one
+      // (panel opened manually from Chrome's UI) there is nothing to act on.
+      let closed = false;
+      try {
+        const stored = await chrome.storage?.local?.get?.("sonarisSidePanelTabId");
+        const closeTabId = stored?.sonarisSidePanelTabId ?? null;
+        if (closeTabId != null && chrome.sidePanel?.setOptions) {
+          await chrome.sidePanel.setOptions({ tabId: closeTabId, enabled: false });
+          closed = true;
+          try {
+            await chrome.storage?.local?.remove?.("sonarisSidePanelTabId");
+          } catch (e) { /* stale id is overwritten by the next open */ }
+        }
+      } catch (e) {
+        console.warn("close-history failed:", e?.message || e);
+      }
+      sendResponse?.({ ok: closed, handled: closed });
       return;
     }
     if (message.type === "caption-close") {

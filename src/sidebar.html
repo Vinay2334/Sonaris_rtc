@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Sonaris History</title>
+    <link rel="stylesheet" href="./sidebar.css" />
+  </head>
+  <body>
+    <main class="sidebar" id="sidebar">
+      <div class="sidebar-top" id="sidebar-top">
+        <div class="sb-top-row">
+          <div class="sidebar-top-title" id="sidebar-heading">History</div>
+          <button class="sb-btn sb-close" id="sb-close" type="button" aria-label="Close sidebar">×</button>
+        </div>
+        <div class="sb-listbar" id="sb-listbar" hidden>
+          <button class="sb-btn" id="sb-refresh" type="button">Refresh</button>
+        </div>
+        <div class="sidebar-actions" id="sidebar-actions" hidden>
+          <button class="sb-btn" id="sb-back" type="button">← All sessions</button>
+          <button class="sb-btn sb-btn--ai" id="sb-summarize" type="button">Summarize</button>
+          <label class="sb-translate">
+            <span class="sb-translate-label">Translate</span>
+            <select class="sb-select" id="sb-translate-select" aria-label="Translate to language"></select>
+          </label>
+          <button class="sb-btn" id="sb-download" type="button">.txt</button>
+          <button class="sb-btn sb-btn--danger" id="sb-delete" type="button">Delete</button>
+        </div>
+        <div class="sb-view-switch" id="sb-view-switch" hidden></div>
+        <div class="sb-status is-busy" id="sb-status" role="status"><span class="sb-loading-inline"><span class="sb-spinner" aria-hidden="true"></span><span class="sb-status-text sb-status-text--busy">Loading…</span></span></div>
+      </div>
+      <div class="sidebar-body">
+        <div class="sb-list" id="sb-list" hidden></div>
+        <div id="sb-detail" hidden>
+          <div class="sb-titles">
+            <div class="sb-title" id="sb-title"></div>
+            <div class="sb-meta" id="sb-meta"></div>
+          </div>
+          <section class="sb-summary" id="sb-summary" hidden>
+            <h2 class="sb-section-title">AI Summary</h2>
+            <div class="sb-summary-body" id="sb-summary-body"></div>
+          </section>
+          <section>
+            <h2 class="sb-section-title">Transcript</h2>
+            <div class="sb-transcript" id="sb-transcript"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="./caption-overlay/lib/constants.js"></script>
+    <script src="./caption-overlay/lib/supabase-config.js"></script>
+    <script src="./caption-overlay/lib/supabase-auth.js"></script>
+    <script src="./sidebar.js"></script>
+  </body>
+</html>
