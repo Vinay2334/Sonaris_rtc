@@ -24,6 +24,7 @@
 
     /* Signed out: no captions, no transport controls — sign-in only. */
     .sonaris-panel.is-signed-out .sonaris-body,
+    .sonaris-panel.is-signed-out .sonaris-footer-wrap,
     .sonaris-panel.is-signed-out .sonaris-statusbar { display: none; }
     .sonaris-panel.is-signed-out .dd-field {
       opacity: 0.45; pointer-events: none;

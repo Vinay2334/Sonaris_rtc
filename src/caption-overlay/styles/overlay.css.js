@@ -577,8 +577,136 @@
         display: none;
       }
 
-      /* History button (clock) — same hitbox as the close button. */
-      .sonaris-history-btn {
+      /* Same for the muted-view pill: display:none in normal mode keeps
+         it out of the tab order and the accessibility tree; the hover
+         reveal below only applies while .is-minimal. */
+      .sonaris-minimal-bar[hidden] {
+        display: none;
+      }
+
+      /* Decoupled lower bar: the footer wrapper owns the controls row as
+         a sibling of the subtitles body, so hiding it never touches the
+         subtitles area. */
+      .sonaris-footer-wrap {
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* Muted-view chrome: a floating pill with the transcription status
+         dot and the single exit toggle. It reveals on panel hover (like
+         the upper menu bar), while dragging, or when keyboard focus lands
+         inside it. Opacity — not visibility — keeps the exit toggle in
+         the tab order for keyboard users; pointer-events stays off until
+         revealed so the hidden pill never blocks subtitle drags. */
+      .sonaris-minimal-bar {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        z-index: 15;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 6px 5px 10px;
+        background: rgba(18, 18, 22, 0.72);
+        backdrop-filter: blur(16px) saturate(180%);
+        -webkit-backdrop-filter: blur(16px) saturate(180%);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 999px;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+        transform-origin: top right;
+        transition:
+          opacity 0.18s ease,
+          transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: none;
+      }
+
+      .sonaris-panel.is-minimal:hover .sonaris-minimal-bar,
+      .sonaris-panel.is-minimal:focus-within .sonaris-minimal-bar,
+      .sonaris-panel.is-minimal.is-dragging .sonaris-minimal-bar {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+
+      .sonaris-panel.is-dragging .sonaris-minimal-bar {
+        cursor: grabbing;
+      }
+
+      .sonaris-minimal-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #f5a623;
+        flex-shrink: 0;
+        animation: sonaris-pulse 1.6s ease-in-out infinite;
+      }
+
+      .sonaris-minimal-dot.is-live {
+        background: #34d399;
+        animation: none;
+      }
+
+      .sonaris-minimal-dot.is-paused {
+        background: rgba(255, 255, 255, 0.35);
+        animation: none;
+      }
+
+      .sonaris-minimal-dot.is-error {
+        background: #f87171;
+      }
+
+      .sonaris-minimal-exit {
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.07);
+        color: #f3f4f6;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        padding: 0;
+        outline: none;
+        transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      }
+
+      .sonaris-minimal-exit:hover {
+        background: rgba(255, 255, 255, 0.14);
+        border-color: rgba(255, 255, 255, 0.25);
+      }
+
+      .sonaris-minimal-exit:active {
+        transform: scale(0.93);
+      }
+
+      .sonaris-minimal-exit:focus-visible {
+        border-color: rgba(255, 255, 255, 0.6);
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+      }
+
+      /* Muted view: only the subtitles area stays — the upper menu bar
+         and the decoupled lower bar are gone. No other rule sets display
+         on these nodes, so display:none wins over every hover/menu-open
+         reveal without a specificity fight. The corner resize handle
+         keeps its normal hover reveal, so the muted view stays resizable
+         (and the minimal pill keeps it draggable). */
+      .sonaris-panel.is-minimal .sonaris-header-wrap,
+      .sonaris-panel.is-minimal .sonaris-footer-wrap {
+        display: none;
+      }
+
+      /* History button (clock) + minimal-view eye toggle — same hitbox
+         as the close button. */
+      .sonaris-history-btn,
+      .sonaris-minimal-toggle {
         width: 26px;
         height: 26px;
         border-radius: 8px;
@@ -595,12 +723,15 @@
         transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
       }
       .sonaris-history-btn:hover,
-      .sonaris-history-btn[aria-expanded="true"] {
+      .sonaris-history-btn[aria-expanded="true"],
+      .sonaris-minimal-toggle:hover,
+      .sonaris-minimal-toggle[aria-pressed="true"] {
         background: rgba(99, 102, 241, 0.28);
         border-color: rgba(99, 102, 241, 0.6);
         color: #fff;
       }
-      .sonaris-history-btn.is-active {
+      .sonaris-history-btn.is-active,
+      .sonaris-minimal-toggle.is-active {
         background: rgba(99, 102, 241, 0.3);
         border-color: rgba(99, 102, 241, 0.7);
         color: #fff;
@@ -661,11 +792,13 @@
 
       @media (prefers-reduced-motion: reduce) {
         .sonaris-spinner,
-        .status-dot {
+        .status-dot,
+        .sonaris-minimal-dot {
           animation: none;
         }
         .sonaris-panel,
-        .caption-line {
+        .caption-line,
+        .sonaris-minimal-bar {
           transition: none;
         }
       }

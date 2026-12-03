@@ -25,6 +25,7 @@
       S.historyBtn?.classList.remove("is-active");
       S.historyBtn?.setAttribute("aria-expanded", "false");
       if (S.body) { S.body.innerHTML = ""; S.body.style.display = ""; }
+      if (S.footerWrap) S.footerWrap.style.display = "";
       if (S.statusBar) S.statusBar.style.display = "";
       S.currentLine = null;
       S.currentItemId = null;

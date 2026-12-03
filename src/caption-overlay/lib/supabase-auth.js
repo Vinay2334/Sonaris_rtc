@@ -112,7 +112,6 @@
   }
 
   async function persist() {
-    console.log("Persisting session", session);
     if (session) await storageSet({ [STORAGE_KEY]: session });
     else await storageRemove(STORAGE_KEY);
   }

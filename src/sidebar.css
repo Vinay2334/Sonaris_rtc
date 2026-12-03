@@ -366,10 +366,45 @@ body {
   color: rgba(255, 255, 255, 0.85);
 }
 
+.sb-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .sb-title {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 700;
   overflow-wrap: break-word;
+}
+
+/* Source-page link beside the expanded session title: same hitbox
+   language as the other sidebar buttons. */
+.sb-source-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.7);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sb-source-link:hover {
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(99, 102, 241, 0.6);
+  color: #fff;
+}
+
+/* Inline display above beats the hidden attribute; restore it. */
+.sb-source-link[hidden] {
+  display: none;
 }
 
 .sb-meta {

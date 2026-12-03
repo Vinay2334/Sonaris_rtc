@@ -43,13 +43,18 @@
       S.header = null;
       S.body = null;
       S.historyBtn = null;
+      S.minimalBtn = null;
       S.historyMenu?.destroy();
       S.historyMenu = null;
+      S.footerWrap = null;
       S.statusBar = null;
       S.playBtn = null;
       S.retryBtn = null;
       S.statusText = null;
       S.statusDot = null;
+      S.minimalBar = null;
+      S.minimalDot = null;
+      S.minimalExitBtn = null;
       S.brandLink = null;
       S.userMenu?.destroy();
       S.userMenu = null;
@@ -63,6 +68,7 @@
       S.currentItemId = null;
       S.paused = false;
       S.buffering = true;
+      S.minimal = false;
       S.connStatus = "unknown";
       S.connMessage = null;
       S.connAttempt = null;
@@ -106,12 +112,17 @@
     S.header = null;
     S.body = null;
     S.historyBtn = null;
+    S.minimalBtn = null;
     S.historyMenu = null;
+    S.footerWrap = null;
     S.statusBar = null;
     S.playBtn = null;
     S.retryBtn = null;
     S.statusText = null;
     S.statusDot = null;
+    S.minimalBar = null;
+    S.minimalDot = null;
+    S.minimalExitBtn = null;
     S.brandLink = null;
     S.userMenu = null;
     S.signInGate = null;
@@ -177,6 +188,21 @@
       if (e.key === "Escape") S.historyMenu?.close();
     });
 
+    // Minimal-view eye toggle, next to history: one click hides the
+    // upper menu bar and the lower pause bar, leaving only subtitles
+    // plus the hover pill (status dot + exit toggle).
+    S.minimalBtn = document.createElement("button");
+    S.minimalBtn.type = "button";
+    S.minimalBtn.className = "sonaris-minimal-toggle";
+    S.minimalBtn.title = "Minimal view";
+    S.minimalBtn.setAttribute("aria-label", "Minimal view");
+    S.minimalBtn.setAttribute("aria-pressed", "false");
+    S.minimalBtn.innerHTML = NS.icons?.eye || "◉";
+    S.minimalBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      NS.toggleMinimalView();
+    });
+
     const divider = document.createElement("div");
     divider.className = "header-divider";
 
@@ -235,6 +261,7 @@
     S.header.appendChild(S.targetDropdown.el);
     S.header.appendChild(divider);
     S.header.appendChild(S.historyBtn);
+    S.header.appendChild(S.minimalBtn);
     if (S.userMenu) S.header.appendChild(S.userMenu.button);
     S.header.appendChild(closeBtn);
     S.headerWrap.appendChild(S.header);
@@ -263,6 +290,10 @@
     S.container.appendChild(S.body);
 
     NS.createStatusBar();
+    NS.createMinimalBar();
+    // Re-injection rebuilds the DOM but keeps state: restore the muted
+    // view instead of dropping back to the full bars.
+    if (S.minimal) NS.setMinimalView(true);
 
 
     const resizeHandle = document.createElement("div");
@@ -331,6 +362,7 @@
         e.target.closest(".dd-menu") ||
         e.target.closest(".sonaris-close-btn") ||
         e.target.closest(".sonaris-history-btn") ||
+        e.target.closest(".sonaris-minimal-toggle") ||
         e.target.closest(".sonaris-hamburger-btn") ||
         e.target.closest(".sonaris-user-menu")
       )
@@ -370,6 +402,80 @@
       },
       true,
     );
+
+    // The muted view hides the header, so the panel stays movable via the
+    // minimal pill itself (drag anywhere except the exit toggle).
+    //
+    // A drag release over the toggle must not flip back to the normal
+    // view — but plain mouse, touch-tap, and keyboard clicks must. That
+    // disambiguation is a drag flag, not a coordinate comparison: the
+    // pill's pointerdown origin goes stale (a keyboard click carries
+    // 0,0), which once swallowed every exit click. The flag is set on
+    // window pointerup after a real move and consumed by the next click.
+    let minimalDragging = false;
+    let minimalMoved = false;
+    let suppressMinimalExitClick = false;
+    S.minimalBar.addEventListener("pointerdown", (e) => {
+      suppressMinimalExitClick = false;
+      if (e.target.closest(".sonaris-minimal-exit")) return;
+      if (e.button !== 0) return;
+      const rect = S.container.getBoundingClientRect();
+      startClientX = e.clientX;
+      startClientY = e.clientY;
+      dragDX = e.clientX - rect.left;
+      dragDY = e.clientY - rect.top;
+      pinCurrentPosition();
+      dragging = true;
+      minimalDragging = true;
+      minimalMoved = false;
+      S.container.classList.add("is-dragging");
+      try {
+        S.minimalBar.setPointerCapture(e.pointerId);
+      } catch (err) {}
+      e.preventDefault();
+    });
+    // Capture on the pill (an ancestor of the toggle): ancestor capture
+    // listeners run before the toggle's own click handler, so stopping a
+    // drag-release here actually prevents the exit.
+    S.minimalBar.addEventListener(
+      "click",
+      (e) => {
+        if (!e.target.closest(".sonaris-minimal-exit")) return;
+        if (suppressMinimalExitClick) {
+          suppressMinimalExitClick = false;
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      },
+      true,
+    );
+
+    // In the muted view the whole subtitle window is the drag surface: a
+    // press-drag anywhere on the subtitles moves the panel. A movement
+    // threshold keeps plain clicks (and starting a text selection) intact
+    // until the pointer actually travels; touch is left alone so mobile
+    // keeps scrolling via the pill instead, and interactive elements
+    // (sign-in button, links) are never hijacked.
+    let bodyDragArmed = false;
+    let bodyStartX = 0;
+    let bodyStartY = 0;
+    S.body.addEventListener("pointerdown", (e) => {
+      if (!S.minimal) return;
+      if (e.button !== 0) return;
+      if (e.pointerType && e.pointerType !== "mouse") return;
+      if (e.target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+      try {
+        const r = S.body.getBoundingClientRect();
+        if (S.body.scrollHeight > S.body.clientHeight && e.clientX > r.right - 12) return;
+      } catch (err) {}
+      const rect = S.container.getBoundingClientRect();
+      bodyStartX = e.clientX;
+      bodyStartY = e.clientY;
+      dragDX = e.clientX - rect.left;
+      dragDY = e.clientY - rect.top;
+      activePointerId = e.pointerId;
+      bodyDragArmed = true;
+    });
 
     // Corner resize logic
     let resizing = false;
@@ -415,7 +521,29 @@
         }
       }
 
+      // Muted-view body drag: same threshold conversion, but no pointer
+      // capture and no dropdown handling — window-level move/up listeners
+      // already deliver the events.
+      if (bodyDragArmed && !dragging) {
+        if (
+          Math.hypot(e.clientX - bodyStartX, e.clientY - bodyStartY) > 4
+        ) {
+          bodyDragArmed = false;
+          pinCurrentPosition();
+          dragging = true;
+          S.container.classList.add("is-dragging");
+        }
+      }
+
       if (dragging) {
+        // A real move behind a minimal-pill drag arms the exit-click
+        // suppression consumed by the click that follows pointerup.
+        if (
+          minimalDragging &&
+          Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > 4
+        ) {
+          minimalMoved = true;
+        }
         const w = S.container.offsetWidth;
         const h = S.container.offsetHeight;
         const minTop = (S.headerWrap?.offsetHeight || 52) + 4;
@@ -447,9 +575,17 @@
 
     S.onWindowPointerUp = () => {
       pendingDrag = false;
+      bodyDragArmed = false;
       if (dragging) {
         dragging = false;
         S.container?.classList.remove("is-dragging");
+      }
+      if (minimalDragging) {
+        minimalDragging = false;
+        if (minimalMoved) {
+          minimalMoved = false;
+          suppressMinimalExitClick = true;
+        }
       }
       if (resizing) {
         resizing = false;

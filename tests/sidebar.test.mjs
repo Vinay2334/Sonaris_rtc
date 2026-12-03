@@ -140,6 +140,31 @@ test("sidebar lists sessions and renders one with all options at top", () => {
   assert.ok(js.includes("sb-back"), "the detail view must navigate back to the session list");
 });
 
+test("detail view links the source page in a new tab", () => {
+  const html = read("../src/sidebar.html");
+  assert.ok(
+    html.includes('id="sb-source-link"'),
+    "sidebar.html must contain the source-page link beside the session title",
+  );
+  assert.ok(html.includes('target="_blank"'), "the source link must open in a new tab");
+  assert.ok(
+    html.includes('rel="noopener noreferrer"'),
+    "the new-tab link must be hardened with rel=noopener noreferrer",
+  );
+  const js = read("../src/sidebar.js");
+  assert.ok(js.includes("sb-source-link"), "the sidebar must wire the source link in render()");
+  assert.ok(
+    js.includes("safeHttpUrl"),
+    "page_url must go through the http(s) guard before becoming a link",
+  );
+  const css = read("../src/sidebar.css");
+  assert.ok(css.includes(".sb-source-link"), "the sidebar must style the source link");
+  assert.ok(
+    css.includes(".sb-source-link[hidden]"),
+    "the link must hide when there is no usable page_url",
+  );
+});
+
 test("history UI keeps the black theme with subtle hover and gradient accents", () => {
   const sidebar = read("../src/sidebar.css");
   for (const snippet of [

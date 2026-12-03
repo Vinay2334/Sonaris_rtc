@@ -40,6 +40,17 @@
     return String(name || "transcript").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "transcript";
   }
 
+  // page_url arrives with the backend record: only surface it as a link
+  // when it is a real http(s) page — never chrome:, file:, or
+  // javascript: URLs.
+  function safeHttpUrl(raw) {
+    try {
+      const u = new URL(String(raw || "").trim());
+      if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+    } catch (e) { /* unusable URL: no link */ }
+    return null;
+  }
+
   // Boot only on the real sidebar document (ids below exist there). The
   // module-load-order test runs every classic script in a bare vm without
   // a DOM, so this must stay a no-op without document/getElementById.
@@ -279,6 +290,17 @@
       if (detailEl) detailEl.hidden = false;
       if (headingEl) headingEl.textContent = "History";
       if (titleEl) titleEl.textContent = current.tab_title || "Untitled Tab";
+      const sourceLink = $("sb-source-link");
+      if (sourceLink) {
+        const url = safeHttpUrl(current.page_url);
+        if (url) {
+          sourceLink.href = url;
+          sourceLink.hidden = false;
+        } else {
+          sourceLink.hidden = true;
+          sourceLink.removeAttribute("href");
+        }
+      }
       if (metaEl) {
         metaEl.textContent = `${fmtDate(current.started_at)} · ${fmtDuration(current.duration_seconds)}`;
         if (current.page_url) metaEl.title = current.page_url;

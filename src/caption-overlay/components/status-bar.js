@@ -1,4 +1,10 @@
-// Bottom status bar: play/pause, retry, live status (classic script: no imports/exports; shares window.SonarisOverlay).
+// Bottom status bar: play/pause, retry, live status — plus the minimal
+// (muted) view chrome. The status bar lives in its own decoupled footer
+// wrapper (.sonaris-footer-wrap), a sibling of the subtitles body, so the
+// lower bar can be hidden without touching the subtitles area. Minimal
+// view hides both bars and shows only subtitles, a status dot, and one
+// exit toggle (classic script: no imports/exports; shares
+// window.SonarisOverlay).
 (function () {
   const NS = (window.SonarisOverlay = window.SonarisOverlay || {});
   const S = NS.state;
@@ -34,6 +40,17 @@
     S.statusDot.classList.toggle("is-live", !S.paused && !S.buffering && !isError);
     S.statusDot.classList.toggle("is-paused", S.paused && !isError);
     S.statusDot.classList.toggle("is-error", isError);
+    // The minimal-view dot mirrors the same transcription status with
+    // color alone: green when live, pulsing yellow while waiting.
+    if (S.minimalDot) {
+      S.minimalDot.classList.toggle("is-live", !S.paused && !S.buffering && !isError);
+      S.minimalDot.classList.toggle("is-paused", S.paused && !isError);
+      S.minimalDot.classList.toggle("is-error", isError);
+    }
+    if (S.minimalBar) {
+      S.minimalBar.title = S.statusText.textContent;
+      S.minimalBar.setAttribute("aria-label", `Minimal view — ${S.statusText.textContent}`);
+    }
     if (isError) {
       S.statusText.textContent =
         S.connMessage || "Connection failed. Check the backend and retry.";
@@ -64,7 +81,12 @@
   }
 
   NS.createStatusBar = function() {
-    // Bottom status bar: play/pause button on the left, live status on right.
+    // Bottom status bar: play/pause button on the left, live status on
+    // right. Decoupled from the subtitles area — it lives in its own
+    // footer wrapper (a sibling of .sonaris-body), so hiding the lower
+    // bar never touches the subtitles.
+    S.footerWrap = document.createElement("div");
+    S.footerWrap.className = "sonaris-footer-wrap";
     S.statusBar = document.createElement("div");
     S.statusBar.className = "sonaris-statusbar";
 
@@ -103,6 +125,7 @@
     statusWrap.appendChild(S.statusDot);
     statusWrap.appendChild(S.statusText);
 
+    S.footerWrap.appendChild(S.statusBar);
     S.statusBar.appendChild(S.playBtn);
     S.statusBar.appendChild(S.retryBtn);
     S.statusBar.appendChild(statusWrap);
@@ -142,7 +165,63 @@
       S.brandLink = brandLink;
     }
 
-    S.container.appendChild(S.statusBar);
+    S.container.appendChild(S.footerWrap);
     NS.updateStatusUI();
+  }
+
+  NS.createMinimalBar = function() {
+    // Muted-view chrome: a status dot plus the single toggle that exits
+    // back to the normal view. Shown only while .is-minimal is on the
+    // panel (see overlay.css.js); the dot color mirrors updateStatusUI.
+    S.minimalBar = document.createElement("div");
+    S.minimalBar.className = "sonaris-minimal-bar";
+    S.minimalBar.setAttribute("role", "group");
+
+    S.minimalDot = document.createElement("span");
+    S.minimalDot.className = "sonaris-minimal-dot";
+    S.minimalDot.setAttribute("aria-hidden", "true");
+
+    S.minimalExitBtn = document.createElement("button");
+    S.minimalExitBtn.type = "button";
+    S.minimalExitBtn.className = "sonaris-minimal-exit";
+    S.minimalExitBtn.title = "Exit minimal view";
+    S.minimalExitBtn.setAttribute("aria-label", "Exit minimal view");
+    S.minimalExitBtn.innerHTML = NS.icons?.expand || "⤢";
+    S.minimalExitBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      NS.setMinimalView(false);
+    });
+
+    S.minimalBar.appendChild(S.minimalDot);
+    S.minimalBar.appendChild(S.minimalExitBtn);
+    S.container.appendChild(S.minimalBar);
+    S.minimalBar.hidden = !S.minimal;
+    NS.updateStatusUI();
+  }
+
+  NS.setMinimalView = function(next) {
+    next = !!next;
+    S.minimal = next;
+    // Entering the muted view dismisses every popup: the header holding
+    // them is hidden, so none may stay open behind it.
+    S.modeDropdown?.close();
+    S.modelTierDropdown?.close();
+    S.targetDropdown?.close();
+    S.userMenu?.close();
+    S.historyMenu?.close();
+    S.container?.classList.toggle("is-minimal", next);
+    if (S.minimalBar) S.minimalBar.hidden = !next;
+    if (S.minimalBtn) {
+      const label = next ? "Exit minimal view" : "Minimal view";
+      S.minimalBtn.classList.toggle("is-active", next);
+      S.minimalBtn.setAttribute("aria-pressed", String(next));
+      S.minimalBtn.title = label;
+      S.minimalBtn.setAttribute("aria-label", label);
+    }
+    NS.updateStatusUI();
+  }
+
+  NS.toggleMinimalView = function() {
+    NS.setMinimalView(!S.minimal);
   }
 })();
