@@ -22,20 +22,29 @@ import {
   resolveSupabaseUrl,
 } from "../src/remote-config.mjs";
 
-function loadClassicConfig({ cachedRemoteConfig } = {}) {
+function loadClassicConfig({ cachedRemoteConfig, fetchJson, getUrl } = {}) {
   const window = {};
   const stored = {};
   if (cachedRemoteConfig !== undefined) {
     stored.sonarisRemoteConfig = cachedRemoteConfig;
+  }
+  const chromeStub = {
+    storage: { local: { get: async (key) => ({ [key]: stored[key] ?? null }) } },
+  };
+  if (getUrl !== undefined || fetchJson !== undefined) {
+    chromeStub.runtime = {
+      getURL: (p) => (typeof getUrl === "function" ? getUrl(p) : `chrome-extension://test-id/${p}`),
+    };
   }
   const context = vm.createContext({
     window,
     structuredClone,
     console,
     URL,
-    chrome: {
-      storage: { local: { get: async (key) => ({ [key]: stored[key] ?? null }) } },
-    },
+    chrome: chromeStub,
+    fetch: fetchJson === undefined
+      ? undefined
+      : async () => ({ ok: true, json: async () => fetchJson }),
   });
   vm.runInContext(
     readFileSync(
@@ -97,6 +106,27 @@ test("dev mode pins the localhost backend even with a cached remote doc", async 
   assert.equal(await cfg.loadRemoteConfig(), true);
   assert.equal(cfg.BACKEND_BASE_URL, hosted.backend_base_url);
   assert.equal(cfg.SITE_URL, hosted.site_url);
+});
+
+test("classic config falls back to the packaged document when the cache is empty", async () => {
+  const packaged = {
+    backend_base_url: "https://api.sonaris.cc",
+    site_url: "https://sonaris.cc/",
+    supabase_url: "https://hsuuleiisdgbidbwkqae.supabase.co",
+    supabase_anon_key: "sb_publishable_namQsShONsZJviiyWtulnA_wZ4NWUPW",
+  };
+  const cfg = loadClassicConfig({
+    fetchJson: packaged,
+    getUrl: (p) => `chrome-extension://test-id/${p}`,
+  });
+  assert.equal(await cfg.loadRemoteConfig(), true);
+  assert.equal(cfg.BACKEND_BASE_URL, packaged.backend_base_url);
+});
+
+test("classic config keeps localhost defaults with no cache and no packaged doc", async () => {
+  const cfg = loadClassicConfig();
+  assert.equal(await cfg.loadRemoteConfig(), false);
+  assert.equal(cfg.BACKEND_BASE_URL, DEFAULT_CONFIG.backend_base_url);
 });
 
 test("rtc-config.js takes transport defaults from DEFAULT_CONFIG", () => {

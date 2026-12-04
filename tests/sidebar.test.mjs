@@ -7,6 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import vm from "node:vm";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -146,6 +147,56 @@ test("sidebar lists sessions and renders one with all options at top", () => {
   );
   assert.ok(js.includes("sidebar.html?sessionId="), "list rows must open the detail view in the sidebar");
   assert.ok(js.includes("sb-back"), "the detail view must navigate back to the session list");
+});
+
+test("sidebar resolves remote config before the first history URL", async () => {
+  let remoteLoaded = false;
+  const sawLoadedAtBuild = [];
+  const window = {
+    SonarisOverlay: {
+      sonarisConfig: {
+        async loadRemoteConfig() {
+          await Promise.resolve();
+          remoteLoaded = true;
+          return true;
+        },
+        historyUrl(id) {
+          sawLoadedAtBuild.push(remoteLoaded);
+          return `https://api.test/api/v1/history${id ? `/${id}` : ""}`;
+        },
+      },
+      supabaseAuth: {
+        async load() {},
+        async getAccessToken() { return "test-token"; },
+      },
+    },
+  };
+  const context = vm.createContext({
+    window,
+    console,
+    URL,
+    document: {
+      readyState: "complete",
+      getElementById: (id) => (id === "sb-transcript" ? {} : null),
+      addEventListener: () => {},
+      createElement: () => { throw new Error("no DOM expected"); },
+    },
+    location: { search: "" },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ sessions: [] }) }),
+  });
+  vm.runInContext(read("../src/sidebar.js"), context);
+  for (let i = 0; i < 10 && !remoteLoaded; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  for (let i = 0; i < 10 && sawLoadedAtBuild.length === 0; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(remoteLoaded, "boot must load the remote config");
+  assert.ok(sawLoadedAtBuild.length > 0, "boot must fetch the session list");
+  assert.ok(
+    sawLoadedAtBuild.every(Boolean),
+    "every history URL must be built after the remote config resolved",
+  );
 });
 
 test("detail view links the source page in a new tab", () => {

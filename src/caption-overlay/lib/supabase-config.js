@@ -104,14 +104,32 @@
     return changed;
   };
 
-  // Reads the service worker's validated cache. False means "keep the
-  // baked-in defaults" (offline, no fetch has landed yet, or dev mode
-  // pins the localhost backend via DEV_FORCE_LOCAL_BACKEND above).
+  // Reads the service worker's validated cache, falling back to the
+  // packaged extension-config.json (copied into dist/ by
+  // vite.config.mjs). False means "keep the baked-in defaults" (dev mode
+  // pins the localhost backend via DEV_FORCE_LOCAL_BACKEND above, or no
+  // document exists anywhere). Never throws.
   NS.sonarisConfig.loadRemoteConfig = async function () {
     if (NS.sonarisConfig.DEV_FORCE_LOCAL_BACKEND) return false;
     try {
       const res = await chrome.storage?.local?.get("sonarisRemoteConfig");
-      return NS.sonarisConfig.applyRemoteConfig(res?.sonarisRemoteConfig);
+      if (NS.sonarisConfig.applyRemoteConfig(res?.sonarisRemoteConfig)) return true;
+    } catch (e) {
+      // Storage unavailable — try the packaged fallback below.
+    }
+    // No usable cache (fresh profile, offline first run, worker refresh
+    // not yet landed): the packaged document still points the caller at
+    // the hosted backend instead of localhost. Extension contexts fetch
+    // their own packaged file; anything else keeps the defaults.
+    try {
+      const getUrl = chrome?.runtime?.getURL;
+      if (typeof getUrl !== "function") return false;
+      if (typeof fetch !== "function") return false;
+      const url = getUrl("extension-config.json");
+      if (!url) return false;
+      const res = await fetch(url);
+      if (!res || !res.ok) return false;
+      return NS.sonarisConfig.applyRemoteConfig(await res.json());
     } catch (e) {
       return false;
     }

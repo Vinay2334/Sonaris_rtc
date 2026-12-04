@@ -586,13 +586,20 @@
 
   try {
     if (typeof document !== "undefined" && document.getElementById?.("sb-transcript")) {
-      const boot = () => createSidebarPage({
-        document, location, supabaseAuth: NS.supabaseAuth, sonarisConfig: NS.sonarisConfig,
-      });
+      const boot = async () => {
+        // Resolve the backend base before the first historyUrl() is
+        // built: api() also loads it per call, but its URL argument is
+        // evaluated before api() runs, so the first list/detail fetch
+        // would otherwise use the baked-in localhost default.
+        try { await NS.sonarisConfig?.loadRemoteConfig?.(); } catch (e) { /* defaults stand */ }
+        createSidebarPage({
+          document, location, supabaseAuth: NS.supabaseAuth, sonarisConfig: NS.sonarisConfig,
+        });
+      };
       if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", boot);
+        document.addEventListener("DOMContentLoaded", () => { void boot(); });
       } else {
-        boot();
+        void boot();
       }
     }
   } catch (e) {
